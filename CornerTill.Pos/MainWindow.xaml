@@ -1,0 +1,6 @@
+<Window x:Class="CornerTill.Pos.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="CornerTill" Width="1300" Height="750" MinWidth="1000" MinHeight="620"
+        WindowStartupLocation="CenterScreen" Icon="/CornerTill;component/Assets/app.ico"
+        Background="{DynamicResource Bg}" UseLayoutRounding="True" FontFamily="Segoe UI" />

@@ -1,0 +1,10 @@
+bin/
+obj/
+.vs/
+*.user
+/CornerTill-ready/
+/shots/
+*.db
+*.db-shm
+*.db-wal
+errors.log

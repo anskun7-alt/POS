@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="CornerTill.Core/CornerTill.Core.csproj" />
+  <Project Path="CornerTill.Pos/CornerTill.Pos.csproj" />
+  <Project Path="CornerTill.Tests/CornerTill.Tests.csproj" />
+</Solution>
