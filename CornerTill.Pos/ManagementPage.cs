@@ -146,66 +146,6 @@ class ManagementPage : Page
     }
 }
 
-// ---------------------------------------------------------------- dashboard
-
-class DashboardView : UserControl
-{
-    static Shop S => Ui.Shop;
-    int _year = Ui.Shop.Now.Year;
-    readonly Span _span = Span.Month;
-    readonly ContentControl _months = new() { Focusable = false }, _period = new() { Focusable = false };
-
-    public DashboardView()
-    {
-        var bar = Ui.Row(Ui.T("Period", 14, false, "FgDim").Margin(0, 0, 10, 0), Lists.Period(_span, Period));
-        Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Content = Ui.Col(_months, bar.Margin(0, 4, 0, 10), _period).Margin(12, 12, 2, 12) };
-        Months();
-        Period();
-    }
-
-    void Months()
-    {
-        var data = S.ByMonth(_year).ToDictionary(x => int.Parse(x.Name), x => x.Amount);
-        var list = Enumerable.Range(1, 12).Select(m => (new DateTime(_year, m, 1).ToString("MMM"), data.GetValueOrDefault(m))).ToList();
-        var best = list.MaxBy(x => x.Item2);
-        Button Step(string g, int by) { var b = Ui.B(Ui.Icon(g, 13), () => { _year += by; Months(); }, "Flat"); b.Width = 40; b.Height = 34; return b; }
-        var nav = Ui.Row(Step(Glyph.Left, -1), Ui.T(_year.ToString(), 15, true).Margin(8, 0, 8, 0), Step(Glyph.Right, 1));
-        var facts = Ui.Col(Ui.T("Total sales", 13, false, "FgDim"), Ui.T(Ui.M(list.Sum(x => x.Item2)), 26, true).Margin(0, 2, 0, 16), Ui.T("Best month", 13, false, "FgDim"), Ui.T(best.Item2 > 0 ? best.Item1 : "---", 18, true).Margin(0, 2, 0, 0), Ui.T(best.Item2 > 0 ? Ui.M(best.Item2) : "", 14));
-        facts.Width = 190;
-        _months.Content = Lists.Card("Monthly sales", Ui.Grid("auto,auto", "*,auto", nav.At(0, 1), Lists.Columns(list).At(0, 0, 2), facts.Margin(20, 10, 0, 0).At(1, 1)));
-    }
-
-    void Period()
-    {
-        var (f, t) = (_span.From, _span.To);
-        var docs = S.Documents(f, t);
-        var total = docs.Sum(d => d.IsRefund ? -d.Total : d.Total);
-        var sales = docs.Count(d => !d.IsRefund);
-        static FrameworkElement Fact(string a, string b, string? colour = null) { var p = Ui.Panel(Ui.Col(Ui.T(a, 13, false, "FgDim"), Ui.T(b, 22, true, colour).Margin(0, 3, 0, 0)), pad: 14); p.Margin = new(0, 0, 10, 10); return p; }
-        var low = S.Stock().Where(r => r.IsLow && r.Product.Enabled).OrderBy(r => r.Qty).ToList();
-        var debts = S.UnpaidToSuppliers();
-        var bad = S.ExpiryDates().Where(l => l.Days <= Shop.ExpirySoonDays).ToList();
-        var earned = S.ProfitTotal(f, t).Earned;
-        var facts = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4 };
-        facts.Children.Add(Fact("Sales", Ui.M(total)));
-        facts.Children.Add(Fact("Earned, after cost and tax", Ui.M(earned), earned < 0 ? "Danger" : null));
-        facts.Children.Add(Fact("Bills", sales.ToString()));
-        facts.Children.Add(Fact("Average bill", sales == 0 ? "---" : Ui.M(docs.Where(d => !d.IsRefund).Sum(d => d.Total) / sales)));
-        facts.Children.Add(Fact("Customers owe", Ui.M(S.Unpaid().Sum(d => d.Owed))));
-        facts.Children.Add(Fact(debts.Any(d => d.Overdue(S.Now)) ? "You owe suppliers (some is late)" : "You owe suppliers", Ui.M(debts.Sum(d => d.Left)), debts.Any(d => d.Overdue(S.Now)) ? "Danger" : null));
-        facts.Children.Add(Fact("Low or out of stock", low.Count.ToString(), low.Count > 0 ? "Danger" : null));
-        facts.Children.Add(Fact($"Expired, or within {Shop.ExpirySoonDays} days", bad.Count.ToString(), bad.Count > 0 ? "Danger" : null));
-        var hours = S.ByHour(f, t).ToDictionary(x => int.Parse(x.Name), x => x.Amount);
-        var (a, b) = hours.Count == 0 ? (8, 22) : (Math.Min(8, hours.Keys.Min()), Math.Max(22, hours.Keys.Max()));
-        var lowList = new StackPanel();
-        foreach (var r in low.Take(9)) lowList.Children.Add(Ui.Grid("", "*,auto", Ui.T(r.Product.Name, 13), Ui.T($"{Ui.Q(r.Qty)} {r.Product.UnitName}", 13, true, "Danger").At(0, 1)).Margin(0, 0, 0, 9));
-        if (low.Count == 0) lowList.Children.Add(Lists.Empty("Everything is well stocked"));
-        _period.Content = Ui.Col(facts, Lists.Card("Hourly sales", Lists.Columns(Enumerable.Range(a, b - a + 1).Select(h => ($"{h:00}:00", hours.GetValueOrDefault(h))).ToList(), 170)),
-            Ui.Grid("", "*,*", Lists.Card("Top products", Lists.Bars(S.ByProduct(f, t))), Lists.Card("Top product groups", Lists.Bars(S.ByGroup(f, t))).At(0, 1)),
-            Ui.Grid("", "*,*", Lists.Card("Top customers", Lists.Bars(S.ByCustomer(f, t).Where(x => x.Name != "(no customer)").ToList())), Lists.Card("Low or out of stock", lowList).At(0, 1)));
-    }
-}
-
 // ---------------------------------------------------------------- documents
 
 /// <summary>Purchases, returns to suppliers, losses, shelf counts, and the sales beside them.</summary>
@@ -416,22 +356,27 @@ class StockPaperPage : Page
         _live.Visibility = _live.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    public override bool TakesScans => true;
+    public override void OnScan(string code) { _scan.Text = code; Ui.Go(Enter); }
+
     async Task Enter()
     {
-        var q = _scan.Text.Trim();
+        var q = ScanCode.Clean(_scan.Text);
         if (q == "") return;
         var p = S.ProductByBarcode(q) ?? (_live.SelectedItem as ListBoxItem)?.Tag as Product;
         if (p == null)
         {
             _scan.SelectAll();
             if (!await Ui.Confirm("Not found", $"No product matches \"{q}\".\n\nAdd a new product?", "New product")) return;
-            var made = new Product { Code = S.NextProductCode(), Barcodes = q.All(char.IsAsciiDigit) && q.Length >= 6 ? [q] : [], Name = q.All(char.IsAsciiDigit) ? "" : q };
+            var made = new Product { Code = S.NextProductCode(), Barcodes = IsCode(q) ? [ScanCode.ToKeep(q)] : [], Name = IsCode(q) || q.All(char.IsAsciiDigit) ? "" : q };
             if (!await Forms.Product(made)) return;
             p = S.Products().First(x => x.Id == made.Id);
         }
         _scan.Clear();
-        Add(p, p.PackByBarcode(q));
+        Add(p, ScanCode.Ways(q).Select(p.PackByBarcode).FirstOrDefault(k => k != null));
     }
+
+    static bool IsCode(string q) => q.Length >= 6 && q.Any(char.IsAsciiDigit) && !q.Contains(' ');
 
     public void Add(Product p, ProductPack? pack = null)
     {
@@ -611,8 +556,9 @@ class ProductsView : UserControl
         _table = new("Products", new("Code", 50), new("Name"), new("In stock", 70, true), new("Unit", 60), new("Group", 90), new("Barcode", 110), new("Cost", 70, true), new("Before tax", 80, true), new("Taxes", 55), new("Sale price", 80, true), new("Active", 55), new("Updated", 86));
         var stock = S.Stock().ToDictionary(r => r.Product.Id, r => r.Qty);
         foreach (var p in all) _table.Add(p, p.Code, p.Name, stock.TryGetValue(p.Id, out var left) ? Ui.Q(left) : "", p.UnitName, p.GroupName, p.BarcodesText, Ui.M(p.Cost), Ui.M(p.PriceBeforeTax), p.TaxText, Ui.M(p.PriceWithTax), p.Enabled ? "Yes" : "No", p.UpdatedAt.ToString("dd-MM-yyyy"));
-        _count.Text = $"Products count: {all.Count}";
-        _grid = Lists.View(_table, p => Ui.Go(() => Edit((Product)p!)));
+        _count.Text = $"Products count: {all.Count}     Double-click a price, a cost or the stock to change it here";
+        _grid = Lists.View(_table, p => { if (InPlace.Open == null) Ui.Go(() => Edit((Product)p!)); });
+        _grid.PreviewMouseDoubleClick += (_, e) => { if (Cell(e.OriginalSource) is { } c) e.Handled = Ui.Try(() => Type(c)) && InPlace.Open != null; };
         _grid.SelectionMode = DataGridSelectionMode.Extended;
         _list.Content = _grid;
         if (all.Count > 0 || q != "" || ids != null) return;
@@ -622,6 +568,40 @@ class ProductsView : UserControl
     }
 
     async Task Edit(Product p) { if (await Forms.Product(p)) Reload(); }
+
+    static DataGridCell? Cell(object from)
+    {
+        var d = from as DependencyObject;
+        while (d is not (null or DataGridCell)) d = d is System.Windows.Media.Visual ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+        return d as DataGridCell;
+    }
+
+    /// <summary>Price, cost and stock are typed in the list itself. Everything else opens the product.</summary>
+    internal void Type(DataGridCell cell)
+    {
+        if (cell.DataContext is not TRow { Tag: Product picked } row) return;
+        var what = cell.Column.Header as string;
+        var p = S.Products().First(x => x.Id == picked.Id);
+        var at = Array.FindIndex(_table.Columns, c => c.Name == what);
+        void Done(string shown, string said) { row.C[at] = shown; _grid.Items.Refresh(); Ui.Main.Toast(said); }
+        switch (what)
+        {
+            case "Sale price" when p.TaxIncluded || p.TaxRate == 0:
+                _ = new InPlace(cell, (p.Price / 100m).ToString("0.##"), cell.ActualWidth, t => { p.Price = Ui.Amount(t); S.SaveProduct(p); Done(Ui.M(p.PriceWithTax), $"{p.Name}: {Ui.M(p.PriceWithTax)}"); });
+                break;
+            case "Cost":
+                _ = new InPlace(cell, (p.Cost / 100m).ToString("0.##"), cell.ActualWidth, t => { p.Cost = Ui.Amount(t); S.SaveProduct(p); Done(Ui.M(p.Cost), $"{p.Name}: costs {Ui.M(p.Cost)}"); });
+                break;
+            case "In stock" when !p.IsDeal && !p.IsService:
+                _ = new InPlace(cell, Ui.Q(S.StockOf(p.Id)).Replace(",", ""), cell.ActualWidth, t =>
+                {
+                    if (!Money.TryParseQty(t, out var q) || q < 0) throw new ShopException("Enter a valid quantity.");
+                    S.SaveStock(StockKind.InventoryCount, [new() { Product = p, Qty = q }], note: "Typed in the product list");
+                    Done(Ui.Q(q), $"{p.Name}: {Ui.Q(q)} in stock");
+                }, InPlace.OneMore);
+                break;
+        }
+    }
 
     /// <summary>For another size or flavour of the same thing: everything is filled in but the code and the barcodes.</summary>
     static Product Copy(Product picked)
@@ -999,6 +979,19 @@ class ReportsView : UserControl
         return d;
     }
 
+    /// <summary>Whole weeks, months or years: a part of one would mislead. Weeks and months show the whole year of the chosen dates.</summary>
+    static DataTable ByPeriod(string title, PeriodKind kind, DateTime f, DateTime t)
+    {
+        (f, t) = kind == PeriodKind.Year ? (S.FirstSale, S.Now) : (new(f.Year, 1, 1), new(t.Year, 12, 31));
+        var rows = S.PeriodRows(kind, f, t);
+        var d = new DataTable(title, new(kind.ToString()), new("Bills", 80, true), new("Sales", 120, true), new("Given back", 110, true), new("Sales after refunds", 140, true), new("Average bill", 110, true), new("Earned", 120, true))
+            { Dated = true, Note = kind == PeriodKind.Year ? "Every year since the first sale." : $"The whole of {(f.Year == t.Year ? f.Year : $"{f.Year} to {t.Year}")}. Earned is after cost and tax." };
+        foreach (var r in rows) d.Add(r, r.Period.Dates, r.Bills.ToString(), Ui.M(r.Sales), Ui.M(r.Returned), Ui.M(r.Net), r.Bills == 0 ? "-" : Ui.M(r.Sales / r.Bills), Ui.M(r.Earned));
+        var bills = rows.Sum(r => r.Bills);
+        d.Total = ["Total", bills.ToString(), Ui.M(rows.Sum(r => r.Sales)), Ui.M(rows.Sum(r => r.Returned)), Ui.M(rows.Sum(r => r.Net)), bills == 0 ? "-" : Ui.M(rows.Sum(r => r.Sales) / bills), Ui.M(rows.Sum(r => r.Earned))];
+        return d;
+    }
+
     static readonly (string Name, Func<DateTime, DateTime, DataTable> Make)[] Reports =
     [
         ("Day summary", Summary), ("Customers by day", CustomersByDay), ("Refunds", Refunds), ("Cash in and out", Cash), ("Stock in hand", InHand),
@@ -1008,7 +1001,8 @@ class ReportsView : UserControl
         ("Sales by product", (f, t) => Amounts("Sales by product", "Product", S.ByProduct(f, t), true)), ("Sales by product group", (f, t) => Amounts("Sales by product group", "Group", S.ByGroup(f, t), true)),
         ("Sales by customer", (f, t) => Amounts("Sales by customer", "Customer", S.ByCustomer(f, t), false)), ("Sales by user", (f, t) => Amounts("Sales by user", "User", S.ByUser(f, t), false)), ("Sales by register", (f, t) => Amounts("Sales by register", "Register", S.ByRegister(f, t), false)),
         ("Sales by payment type", (f, t) => Amounts("Sales by payment type", "Payment type", S.ByPayment(f, t), false)),
-        ("Daily sales", (f, t) => Amounts("Daily sales", "Date", S.ByDay(f, t).Select(x => x with { Name = Day(x.Name) }), false, true)), ("Hourly sales", (f, t) => Amounts("Hourly sales", "Hour", S.ByHour(f, t).Select(x => x with { Name = x.Name + ":00" }), false, true)),
+        ("Daily sales", (f, t) => Amounts("Daily sales", "Date", S.ByDay(f, t).Select(x => x with { Name = Day(x.Name) }), false, true)), ("Weekly sales", (f, t) => ByPeriod("Weekly sales", PeriodKind.Week, f, t)), ("Monthly sales", (f, t) => ByPeriod("Monthly sales", PeriodKind.Month, f, t)), ("Yearly sales", (f, t) => ByPeriod("Yearly sales", PeriodKind.Year, f, t)),
+        ("Hourly sales", (f, t) => Amounts("Hourly sales", "Hour", S.ByHour(f, t).Select(x => x with { Name = x.Name + ":00" }), false, true)),
         ("Takeaway and dine in", (f, t) => Amounts("Takeaway and dine in", "Type", S.ByService(f, t), false)),
         ("Stock in and out", InOut), ("Low stock", (_, _) => LowStock()), ("Purchases by supplier", Purchases), ("Voided items", Voids), ("Offers given", OffersGiven), ("Drawer opened without a sale", Drawer),
     ];

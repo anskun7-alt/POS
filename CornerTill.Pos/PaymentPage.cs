@@ -79,7 +79,7 @@ class PaymentPage : Page
 
     static PaymentType Default => S.QuickPayment ?? S.PaymentTypes(true)[0];
     List<OrderItem> Items => O.Items.Where(i => _rounds == null || _rounds.Contains(i.Round)).ToList();
-    OrderTotals Totals => OrderTotals.Of(Items, O.Discount, O.TaxFree || O.Customer?.TaxExempt == true);
+    OrderTotals Totals => OrderTotals.Of(Items, O.Discount, O.TaxFree || O.Customer?.TaxExempt == true, O.Whole);
 
     void Refresh()
     {
@@ -205,6 +205,11 @@ class PaymentPage : Page
         _rounds = picks.All(p => p.Box.IsChecked == true) ? null : picks.Where(p => p.Box.IsChecked == true).Select(p => p.Round).ToHashSet();
         Refresh();
     }
+
+    public override bool TakesScans => true;
+
+    /// <summary>"And one more of these, please": back to the sale with it.</summary>
+    public override void OnScan(string code) { Ui.Main.ToSale(); Ui.Main.Sale!.OnScan(code); }
 
     public override bool OnKey(Key k)
     {

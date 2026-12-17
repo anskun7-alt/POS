@@ -310,6 +310,11 @@ public class OpenOrderInfo
     public string Number { get; set; } = "";
     public string UserName { get; set; } = "";
     public string CustomerName { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string Note { get; set; } = "";
+    /// <summary>The name a cashier would call out.</summary>
+    public string Title => Note != "" ? Note : CustomerName != "" ? CustomerName : Number.All(char.IsAsciiDigit) ? $"Sale {Number}" : Number;
+    public bool Matches(string q) => q == "" || new[] { Note, CustomerName, Phone, Number, UserName }.Any(x => x.Contains(q, StringComparison.CurrentCultureIgnoreCase));
     public DateTime CreatedAt { get; set; }
     public string RegisterName { get; set; } = "";
     public int Items { get; set; }

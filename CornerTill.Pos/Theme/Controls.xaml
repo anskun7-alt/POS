@@ -3,7 +3,7 @@
 
     <FontFamily x:Key="IconFont">Segoe MDL2 Assets</FontFamily>
 
-    <!-- Buttons: square, one-pixel line, like the rest of the program -->
+    <!-- Buttons: one-pixel line, slightly round corners -->
     <Style x:Key="BaseButton" TargetType="Button">
         <Setter Property="Foreground" Value="{DynamicResource Fg}" />
         <Setter Property="Background" Value="{DynamicResource Bg}" />
@@ -20,7 +20,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                            BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" CornerRadius="6">
                         <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -66,9 +66,9 @@
 
     <ControlTemplate x:Key="SolidTemplate" TargetType="Button">
         <Grid>
-            <Border Background="{TemplateBinding Background}" />
-            <Border x:Name="over" Background="#FFFFFF" Opacity="0" />
-            <Border x:Name="line" BorderBrush="{DynamicResource Fg}" BorderThickness="0" />
+            <Border Background="{TemplateBinding Background}" CornerRadius="6" />
+            <Border x:Name="over" Background="#FFFFFF" Opacity="0" CornerRadius="6" />
+            <Border x:Name="line" BorderBrush="{DynamicResource Fg}" BorderThickness="0" CornerRadius="6" />
             <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
         </Grid>
         <ControlTemplate.Triggers>
@@ -113,7 +113,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
-                    <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                    <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5">
                         <Grid>
                             <TextBlock x:Name="hint" Text="{TemplateBinding Tag}" Margin="{TemplateBinding Padding}" Padding="2,0" Foreground="{DynamicResource FgDim}"
                                        VerticalAlignment="{TemplateBinding VerticalContentAlignment}" IsHitTestVisible="False" Visibility="Collapsed" TextTrimming="CharacterEllipsis" />
@@ -233,7 +233,7 @@
                         <ToggleButton IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" Focusable="False" ClickMode="Press">
                             <ToggleButton.Template>
                                 <ControlTemplate TargetType="ToggleButton">
-                                    <Border Background="{DynamicResource BgDark}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+                                    <Border Background="{DynamicResource BgDark}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5">
                                         <TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="{DynamicResource Fg}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,0" />
                                     </Border>
                                 </ControlTemplate>

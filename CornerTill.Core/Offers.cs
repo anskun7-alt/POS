@@ -241,6 +241,7 @@ public sealed partial class Shop
     public void Prepare(Order o, IReadOnlyList<OrderItem>? only = null)
     {
         var items = only ?? o.Items;
+        o.Whole = Flag("total.whole");
         var list = o.Customer?.PriceListId is { } id ? PriceLists(true).FirstOrDefault(l => l.Id == id) : null;
         foreach (var i in items.Where(i => i.Counts && !i.PriceTyped)) i.Price = list?.PriceOf(i) ?? i.BasePrice;
         Offers.Apply(items, OfferList(true));

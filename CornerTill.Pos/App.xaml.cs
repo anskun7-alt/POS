@@ -29,17 +29,26 @@ public partial class App : Application
             Shutdown();
             return;
         }
-        try { Ui.Shop = new Shop(DataFile); }
+        try
+        {
+            // One program for one shop: its name, logo and earlier data come from the file beside the program.
+            var folder = AppContext.BaseDirectory;
+            var start = ShopStart.Read(folder);
+            start?.CopyData(DataFile);
+            Ui.Shop = new Shop(DataFile);
+            if (start != null) Ui.Shop.SetUp(start, folder);
+        }
         catch (Exception x)
         {
             Log(x);
-            MessageBox.Show("The shop's data could not be opened.\n\n" + x.Message, "CornerTill", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show("The shop's data could not be opened.\n\n" + x.Message + "\n\nA copy of every day is in the folder \"CornerTill backups\" in Documents, unless another folder was chosen.", "CornerTill", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown();
             return;
         }
         ApplyTheme(Ui.Shop.Setting("theme"));
         MainWindow = new MainWindow();
         MainWindow.Show();
+        if (Safeguard.Copy(false) is { } problem) Ui.Main.Toast(problem + " Choose another folder in Settings, Data & backup.", "Danger");
     }
 
     static int Check()
@@ -48,11 +57,12 @@ public partial class App : Application
         {
             Ui.Shop = new Shop(":memory:");
             Ui.Shop.SignIn(Ui.Shop.Users().First(u => u.IsManager), "");
+            Ui.Shop.SetMine("tour.done", "1");
             ApplyTheme("light");
             ApplyTheme("dark");
             var m = Ui.Main = new MainView();
             m.Start();
-            foreach (var page in new Page[] { new SettingsPage("General"), new ManagementPage("Dashboard"), new ManagementPage("Products") })
+            foreach (var page in new Page[] { new SettingsPage("General"), new ManagementPage("Dashboard"), new ManagementPage("Products"), new HelpPage(), new OpenSalesPage() })
             {
                 m.Show(page);
                 m.Measure(new(1366, 768));

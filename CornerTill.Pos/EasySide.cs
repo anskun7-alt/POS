@@ -35,33 +35,48 @@ partial class SalePage
         first.Children.Add(Wide(Glyph.Tag, "Discount", () => Ui.Go(Discount), O.HasItems && free, tip: "F2"));
         first.Children.Add(Wide(Glyph.Person, "Customer", () => Ui.Go(Customer), free));
 
-        _quick ??= S.QuickProducts(_products, 18);
+        _quick ??= S.QuickProducts(_products, 30);
         var (chosen, list) = _quick.Value;
         var tiles = new UniformGrid { Columns = 3, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 0, -2, 0) };
+        var n = 0;
         foreach (var p in list)
         {
+            n++;
             var name = TileName(p.Name);
             name.FontSize = 13; name.MaxHeight = 38;
             var price = Ui.T(Ui.M(p.PriceWithTax), 12.5);
             price.HorizontalAlignment = HorizontalAlignment.Center;
             price.Opacity = 0.8;
-            var b = Colour(Ui.B(Ui.Grid("*,20", "", name, price.At(1)), () => Ui.Go(() => AddProduct(p)), "Tile"), p.Color);
+            var face = Ui.Grid("*,20", "", name, price.At(1));
+            if (n < 10)
+            {
+                var digit = Ui.T(n.ToString(), 10.5);
+                (digit.Opacity, digit.HorizontalAlignment) = (0.65, HorizontalAlignment.Left);
+                face.Children.Add(digit.At(1));
+            }
+            var b = Colour(Ui.B(face, () => Ui.Go(() => AddProduct(p)), "Tile", n < 10 ? $"Ctrl + {n}" : null), p.Color);
             b.Height = 68; b.MinWidth = 0; b.Margin = new(0, 0, 5, 5); b.Focusable = false; b.IsEnabled = free;
             tiles.Children.Add(b);
         }
         FrameworkElement quick = list.Count > 0 ? new ScrollViewer { Content = tiles, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }
-            : Lists.Empty("Products you sell often get a button here by themselves. You can also choose them: Management, Products, Edit product, \"Button on the sale screen\".");
-        var title = Ui.T(chosen || list.Count == 0 ? "Quick buttons" : "Sold most", 13, false, "FgDim").Margin(2, 2, 0, 5);
+            : Lists.Empty("Products you sell often get a button here by themselves. Press Change to choose your own.");
+        quick.Uid = "quick";
+        var change = Ui.B(Ui.Label(Glyph.Edit, "Change", 13, 13), () => Ui.Go(ChooseQuick), "Flat", "Choose which products have a button here");
+        (change.Focusable, change.Height, change.Padding) = (false, 30, new(8, 0, 8, 0));
+        var title = Ui.Grid("", "*,auto", Ui.T(chosen || list.Count == 0 ? "Quick buttons" : "Sold most", 13, false, "FgDim").Margin(2, 0, 0, 0), change.At(0, 1)).Margin(0, 0, 0, 3);
 
         var total = O.Totals.Total;
         var pay = Ui.B(Ui.Grid("", "auto,*", Ui.T("Pay", 24, true), Right(Ui.T(total == 0 ? "" : Ui.M(total), 28, true)).At(0, 1)), Pay, "GreenButton", "F10");
+        pay.Uid = "pay";
         pay.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         pay.Height = 74; pay.Padding = new(22, 0, 22, 0); pay.Margin = new(0, 0, 0, 5); pay.IsEnabled = O.HasItems; pay.Focusable = false;
 
         var last = Four();
         var waiting = S.OpenOrderCount;
         last.Children.Add(Wide(Glyph.Save, "Hold", Save, O.NewItems > 0, tip: "Keep this sale for later (F9)"));
-        last.Children.Add(Wide(Glyph.Doc, "On hold", () => Ui.Main.Show(new OpenSalesPage()), waiting > 0, badge: waiting, tip: "Sales that wait to be paid"));
+        last.Uid = "hold";
+        first.Uid = "item";
+        last.Children.Add(Wide(Glyph.Doc, "On hold", () => Ui.Main.Show(new OpenSalesPage()), waiting > 0, badge: waiting, tip: "Sales that wait to be paid (F5)"));
         last.Children.Add(Wide(Glyph.Refund, "Refund", () => Ui.Go(() => Dialogs.Refund()), tip: "Something comes back"));
         last.Children.Add(Wide(Glyph.More, "More", () => Ui.Go(More)));
 
@@ -138,7 +153,7 @@ partial class SalePage
         }
         var row = Ui.Row(
             Key(Ui.Icon(Glyph.Minus, 13), () => Step(i, -Money.One), 40, "One less"),
-            Key(Ui.T(Ui.Q(i.Qty) + (i.AllowFraction ? " " + i.Unit : ""), 16, true), () => { Choose(i); Ui.Go(Quantity); }, 66, "Type the quantity"),
+            Typed(Key(Ui.T(Ui.Q(i.Qty) + (i.AllowFraction ? " " + i.Unit : ""), 16, true), () => TypeQty(i), 76, "Click to type the quantity"), i, _qtyCells, () => { }, "", true),
             Key(Ui.Icon(Glyph.Add, 13), () => Step(i, Money.One), 40, "One more"));
         row.HorizontalAlignment = HorizontalAlignment.Right;
         return row;

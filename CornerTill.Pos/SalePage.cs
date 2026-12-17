@@ -7,13 +7,13 @@ using CornerTill.Core;
 namespace CornerTill.Pos;
 
 /// <summary>
-/// The sale screen, in two layouts over the same actions and keys. Standard: scan or type, the list fills the
-/// window, buttons on the right. Visual: order on the left, product tiles on the right.
+/// The sale screen, in three layouts over the same actions and keys. Simple: few big buttons. Classic: scan or type,
+/// the list fills the window, every button on the right. Visual: order on the left, product tiles on the right.
 /// </summary>
 partial class SalePage : Page
 {
-    readonly bool _standard = S.Setting("layout.sale") != "visual";
-    readonly bool _easy = S.Setting("layout.sale") != "visual" && S.Flag("layout.easy");
+    readonly bool _standard = S.Layout != "visual";
+    readonly bool _easy = S.Layout == "easy";
     readonly ListBox _live = new() { VerticalAlignment = VerticalAlignment.Top, MaxHeight = 430, Visibility = Visibility.Collapsed, Focusable = false };
     readonly ContentControl _side = new() { Focusable = false };
     static Shop S => Ui.Shop;
@@ -58,8 +58,11 @@ partial class SalePage : Page
         // The simple screen always looks in all fields, so it needs no choice of where to search.
         var top = Ui.Panel(Ui.Grid("", "auto,auto,auto,*,auto,auto,auto,auto", _easy ? new StackPanel() : Ui.Row(Kinds()), Split().At(0, 1), Ui.Icon(Glyph.Search, 16, "FgDim").Margin(14, 0, 4, 0).At(0, 2), _search.At(0, 3),
             Ui.B(Ui.Icon(Glyph.X, 14), () => { _search.Clear(); _search.Focus(); }, "Flat", "Clear").At(0, 4),
-            Ui.B(Ui.Icon(Glyph.Keyboard, 22), Ui.Main.ToggleKeyboard, "Flat", "On-screen keyboard").At(0, 5), Ui.ThemeButton().At(0, 6)), "Bg");
-        if (_easy) ((Grid)top.Child).Children.Add(Ui.B(Ui.Label(Glyph.Menu, "Menu", 15, 20), Ui.Main.OpenMenu, "Flat", "All screens").At(0, 7));
+            Ui.Row(Bare(Glyph.Keyboard, "Keyboard", Ui.Main.ToggleKeyboard, "Letters on the screen, for a touch screen"), Bare(Glyph.Layout, "Layout", () => Ui.Go(LayoutChoice.Ask), "Simple, classic, or product tiles")).At(0, 5), Ui.ThemeButton().At(0, 6)), "Bg");
+        var menu = Bare(Glyph.Menu, "Menu", Ui.Main.OpenMenu, "All screens");
+        menu.Uid = "menu";
+        ((Grid)top.Child).Children.Add(menu.At(0, 7));
+        top.Uid = "scan";
         top.BorderThickness = new(0, 0, 0, 1);
 
         static TextBlock H(string text, int col, bool right)
@@ -68,7 +71,7 @@ partial class SalePage : Page
             h.HorizontalAlignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Left;
             return h;
         }
-        var heads = Ui.Grid("", _easy ? "*,170,130,130" : "*,110,130,140", H("Product name", 0, false), H("Quantity", 1, true), H("Price", 2, true), H("Total", 3, true));
+        var heads = Ui.Grid("", "*," + Cols, H("Product name", 0, false), H("Quantity", 1, true), H("Price", 2, true), H("Total", 3, true));
         if (_easy) ((TextBlock)heads.Children[1]).HorizontalAlignment = HorizontalAlignment.Center;
         heads.Height = 39;
         var headLine = new Border { Child = heads, BorderThickness = new(0, 0, 0, 2) }.Res(Border.BorderBrushProperty, "Accent").Res(Border.BackgroundProperty, "BgDark");
@@ -82,10 +85,10 @@ partial class SalePage : Page
         sums.BorderThickness = new(1, 0, 1, 1);
 
         var split = new GridSplitter { Width = 6, HorizontalAlignment = HorizontalAlignment.Stretch, Background = System.Windows.Media.Brushes.Transparent, Focusable = false };
-        var work = Ui.Grid("*,auto", $"*,auto,{Math.Clamp(S.Number("layout.rightWidth"), 380, 800)}", list.At(), sums.At(1), split.At(0, 1, 2), _side.Margin(0, 5, 0, 0).At(0, 2, 2));
-        work.ColumnDefinitions[2].MinWidth = 380;
+        var work = Ui.Grid("*,auto", $"*,auto,{(Narrow ? 366 : Math.Clamp(S.Number("layout.rightWidth"), 380, 800))}", list.At(), sums.At(1), split.At(0, 1, 2), _side.Margin(0, 5, 0, 0).At(0, 2, 2));
+        work.ColumnDefinitions[2].MinWidth = 366;
         work.ColumnDefinitions[2].MaxWidth = 800;
-        split.DragCompleted += (_, _) => S.Set("layout.rightWidth", ((int)work.ColumnDefinitions[2].ActualWidth).ToString());
+        split.DragCompleted += (_, _) => { if (!Narrow) S.Set("layout.rightWidth", ((int)work.ColumnDefinitions[2].ActualWidth).ToString()); };
         _live.Res(BorderBrushProperty, "Accent");
         _live.Margin = new(_easy ? 10 : 212, -1, _easy ? 300 : 110, 0);
         _live.PreviewMouseLeftButtonUp += (_, e) =>
@@ -116,6 +119,8 @@ partial class SalePage : Page
         if (_live.Items.Count > 0) _live.SelectedIndex = 0;
         _live.Visibility = _live.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    static Button Bare(string glyph, string text, Action go, string tip) { var b = Ui.B(Ui.Label(glyph, text, 14, 17), go, "Flat", tip); b.Focusable = false; b.Height = 46; return b; }
 
     static TextBlock Right(TextBlock t) { t.HorizontalAlignment = HorizontalAlignment.Right; return t; }
 
@@ -255,7 +260,8 @@ partial class SalePage : Page
         _search.TextChanged += (_, _) => { _page = 0; Tiles(); };
         var searchRow = Ui.Panel(Ui.Grid("", "auto,auto,*,auto,auto", Ui.Row(Kinds()), Split().At(0, 1), _search.At(0, 2),
             Ui.B(Ui.Icon(Glyph.X, 14), () => { _search.Clear(); _search.Focus(); }, "Flat", "Clear").At(0, 3),
-            Ui.B(Ui.Icon(Glyph.Keyboard, 22), Ui.Main.ToggleKeyboard, "Flat", "On-screen keyboard").At(0, 4)));
+            Bare(Glyph.Keyboard, "Keyboard", Ui.Main.ToggleKeyboard, "Letters on the screen, for a touch screen").At(0, 4)));
+        searchRow.Uid = "scan";
         var nav = Ui.Grid("", "*,auto", _pageText.Margin(8, 0, 0, 0), Ui.Row(
             Nav(Glyph.Home, "Home", () => { _group = null; _page = 0; _search.Clear(); Tiles(); }), Nav(Glyph.First, "First", () => Go(0)), Nav(Glyph.Left, "Previous", () => Go(_page - 1)),
             Nav(Glyph.Right, "Next", () => Go(_page + 1)), Nav(Glyph.Last, "Last", () => Go(int.MaxValue))).At(0, 1));
@@ -268,11 +274,13 @@ partial class SalePage : Page
         work.ColumnDefinitions[0].MinWidth = 300;
         work.ColumnDefinitions[0].MaxWidth = 800;
         split.DragCompleted += (_, _) => S.Set("layout.orderWidth", ((int)work.ColumnDefinitions[0].ActualWidth).ToString());
-        var menu = Ui.B(Ui.Icon(Glyph.Menu, 24), Ui.Main.OpenMenu, "Flat", "Menu");
-        menu.Height = 60; menu.Width = 70; menu.VerticalAlignment = VerticalAlignment.Top;
-        var look = Ui.ThemeButton();
-        look.Height = 60; look.VerticalAlignment = VerticalAlignment.Top;
-        Content = Ui.Grid("auto,*", "", Ui.Grid("", "*,auto,auto", _bar, look.At(0, 1), menu.At(0, 2)).Margin(5, 5, 5, 0).At(), work.Margin(5, 2, 5, 5).At(1));
+        var menu = Ui.B(Ui.Stacked(Glyph.Menu, "Menu"), Ui.Main.OpenMenu, "Flat", "All screens");
+        menu.Height = 60; menu.Width = 66; menu.Padding = new(0); menu.VerticalAlignment = VerticalAlignment.Top; menu.Focusable = false; menu.Uid = "menu";
+        var layout = Ui.B(Ui.Stacked(Glyph.Layout, "Layout"), () => Ui.Go(LayoutChoice.Ask), "Flat", "Simple, classic, or product tiles");
+        layout.Focusable = false; layout.Height = 60; layout.Width = 66; layout.Padding = new(0); layout.VerticalAlignment = VerticalAlignment.Top;
+        var look = Ui.ThemeButton(true);
+        look.Width = 66; look.Padding = new(0); look.Height = 60; look.VerticalAlignment = VerticalAlignment.Top;
+        Content = Ui.Grid("auto,*", "", Ui.Grid("", "*,auto,auto,auto", _bar, layout.At(0, 1), look.At(0, 2), menu.At(0, 3)).Margin(5, 5, 5, 0).At(), work.Margin(5, 2, 5, 5).At(1));
     }
 
     static Border Split() => new Border { Width = 1 }.Res(Border.BackgroundProperty, "Line");
@@ -303,6 +311,7 @@ partial class SalePage : Page
             if (key != "" && !S.Flag("bar." + key)) return;
             var b = Ui.Big(glyph, text, go, tip);
             b.Focusable = false;
+            b.MinWidth = 76; b.Padding = new(5, 4, 5, 4); // all of them in one row on a 1366 wide screen
             b.IsEnabled = on;
             _bar.Children.Add(b);
         }
@@ -322,7 +331,7 @@ partial class SalePage : Page
             Add("", O.Service == ServiceType.DineIn ? Glyph.Dine : Glyph.Bag, ServiceRule.Label(O.Service), FlipService, "Takeaway / dine in");
         if (S.Service.DineInOn && S.Tables(true).Count > 0) Add("", Glyph.Dine, "Tables", () => Ui.Go(Table));
         Add("", Glyph.More, "More", () => Ui.Go(More), "Price check, cash in and out, and the rest");
-        _bar.Children.Add(new Border { Width = 1, Height = 60, Margin = new(5, 0, 10, 5) }.Res(Border.BackgroundProperty, "Line"));
+        _bar.Children.Add(new Border { Width = 1, Height = 60, Margin = new(3, 0, 8, 5) }.Res(Border.BackgroundProperty, "Line"));
         _bar.Children.Add(F("F9", "Save sale", Save, O.NewItems > 0, O.NewItems));
         _bar.Children.Add(F("F10", "Payment", Pay, O.HasItems));
         if (S.QuickPayment is { } quick) _bar.Children.Add(F("F12", quick.Name, () => Ui.Go(QuickPay), O.HasItems));
@@ -337,7 +346,7 @@ partial class SalePage : Page
         t.FontWeight = FontWeights.SemiBold;
         t.HorizontalAlignment = HorizontalAlignment.Center;
         var b = Ui.B(Ui.Col(k, t), go, "Big");
-        b.MinWidth = 110;
+        b.MinWidth = 88; b.Padding = new(6, 4, 6, 4);
         b.IsEnabled = on;
         b.Focusable = false;
         if (badge == 0) return b;
@@ -351,6 +360,56 @@ partial class SalePage : Page
 
     // ------------------------------------------------------------------- order
 
+    readonly Dictionary<OrderItem, ContentControl> _qtyCells = [], _priceCells = [];
+
+    /// <summary>A figure in the list that can be clicked and typed over.</summary>
+    FrameworkElement Typed(FrameworkElement shown, OrderItem i, Dictionary<OrderItem, ContentControl> cells, Action edit, string tip, bool button = false)
+    {
+        if (i.State != ItemState.New || O.Locked) return shown;
+        var c = new ContentControl { Content = shown, Focusable = false, Background = System.Windows.Media.Brushes.Transparent, Cursor = Cursors.IBeam, ToolTip = tip, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+        if (!button) c.PreviewMouseLeftButtonUp += (_, e) => { if (c.Content is TextBox) return; e.Handled = true; if (InPlace.Open?.Close(true) != false) Ui.Try(edit); };
+        cells[i] = c;
+        return c;
+    }
+
+    /// <summary>The quantity is typed in the list itself. Whoever keeps the number pad open gets the window with the pad.</summary>
+    void TypeQty(OrderItem i)
+    {
+        O.NotLocked();
+        Choose(i);
+        if (S.Mine("pad.show") == "1" || !_qtyCells.TryGetValue(i, out var cell)) { Ui.Go(Quantity); return; }
+        _ = new InPlace(cell, Ui.Q(i.Qty).Replace(",", ""), 76, text =>
+        {
+            if (Money.TryParseQty(text, out var none) && none == 0) { Choose(i); Ui.Go(Delete); return; }
+            try { O.SetQty(i, QtyOf(text, i.AllowFraction, i.Name)); } finally { Refresh(i); }
+            if (!Ui.Main.HasDialog) _search.Focus();
+        }, InPlace.OneMore);
+    }
+
+    void TypePrice(OrderItem i)
+    {
+        O.NotLocked();
+        Choose(i);
+        if (!i.PriceChangeAllowed) throw new ShopException($"The price of {i.Name} is fixed. A manager can allow it: Edit product, Price & tax, \"Price change allowed\".");
+        if (S.Mine("pad.show") == "1" || !S.May("price") || !_priceCells.TryGetValue(i, out var cell)) { Ui.Go(Price); return; }
+        _ = new InPlace(cell, (i.Price / 100m).ToString("0.##"), 100, text =>
+        {
+            try { O.SetPrice(i, Ui.Amount(text)); } finally { Refresh(i); }
+            _search.Focus();
+        });
+    }
+
+    /// <summary>Double-click on a name: a manager changes the product itself, and this sale follows.</summary>
+    async Task EditProduct(OrderItem i)
+    {
+        if (!S.CurrentUser.IsManager) throw new ShopException("Only a manager can change a product. Click the quantity or the price to change this sale.");
+        var p = S.Products().FirstOrDefault(x => x.Id == i.ProductId) ?? throw new ShopException("This product is no longer for sale.");
+        if (!await Forms.Product(p)) return;
+        p = S.Products().First(x => x.Id == i.ProductId);
+        O.Follow(p);
+        Ui.Main.ToSale();
+    }
+
     OrderItem? Selected => (_items.SelectedItem as ListBoxItem)?.Tag as OrderItem;
 
     public void Refresh(OrderItem? select = null)
@@ -358,7 +417,10 @@ partial class SalePage : Page
         select ??= Selected;
         S.Prepare(O); // this customer's prices and the running offers
         CustomerScreen.Show(O);
+        InPlace.Open?.Close(false);
+        Safeguard.Changed();
         _items.Items.Clear();
+        _qtyCells.Clear(); _priceCells.Clear();
         foreach (var i in O.Items)
         {
             var row = _standard ? WideLine(i) : Line(i);
@@ -390,6 +452,11 @@ partial class SalePage : Page
         _none.Children.Add(col);
     }
 
+    /// <summary>An old 1024 wide screen: the figures move together, so the names can be read.</summary>
+    static bool Narrow => (Ui.Main.ActualWidth > 0 ? Ui.Main.ActualWidth : SystemParameters.PrimaryScreenWidth) < 1200;
+    /// <summary>Quantity, price and total.</summary>
+    string Cols => (_easy, Narrow) switch { (true, true) => "158,80,96", (true, _) => "170,130,130", (_, true) => "86,86,100", _ => "110,130,140" };
+
     ListBoxItem WideLine(OrderItem i)
     {
         var dead = i.State == ItemState.Voided;
@@ -415,13 +482,15 @@ partial class SalePage : Page
         price.HorizontalAlignment = HorizontalAlignment.Right;
         price.Margin = new(0, 0, 12, 0);
         var qty = Cell(dead ? "" : Ui.Q(i.Qty) + (i.AllowFraction ? " " + i.Unit : ""), 1, true);
+        text.ToolTip = S.CurrentUser.IsManager ? "Double-click to change the product" : null;
+        if (!dead) text.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2) { e.Handled = true; Ui.Go(() => EditProduct(i)); } };
         var steps = _easy && i.State == ItemState.New && !O.Locked;
-        var g = Ui.Grid("", _easy ? "32,*,170,130,130" : "32,*,110,130,140", icon, text.At(0, 1), steps ? Stepper(i).At(0, 2) : qty.At(0, 2), price.At(0, 3), Cell(dead ? "" : Ui.M(i.Total), 4, true));
+        var g = Ui.Grid("", "32,*," + Cols, icon, text.At(0, 1), (steps ? Stepper(i) : Typed(qty, i, _qtyCells, () => TypeQty(i), "Click to type the quantity")).At(0, 2), Typed(price, i, _priceCells, () => TypePrice(i), "Click to type the price").At(0, 3), Cell(dead ? "" : Ui.M(i.Total), 4, true));
         g.Height = _easy ? 52 : 46;
         return new() { Content = g, Tag = i, Padding = new(0), Focusable = false };
     }
 
-    static ListBoxItem Line(OrderItem i)
+    ListBoxItem Line(OrderItem i)
     {
         var dead = i.State == ItemState.Voided;
         var icon = i.State switch
@@ -437,7 +506,7 @@ partial class SalePage : Page
         if (i.Discount.IsSet) { detail.Children.Add(Ui.Icon(Glyph.Down, 10, "Success").Margin(0, 1, 3, 0)); detail.Children.Add(Ui.T(i.Discount.ToString(), 12).Margin(0, 0, 6, 0)); }
         else if (i.OfferOff > 0 && !dead) detail.Children.Add(Ui.T(i.OfferName, 12, true, "Success").Margin(0, 0, 6, 0));
         if (!dead && (i.Qty != Money.One || i.ItemDiscount > 0)) detail.Children.Add(Ui.T(Ui.M(i.Total), 12, true));
-        var g = Ui.Grid("", "28,*,auto", icon, Ui.Col(name, detail).At(0, 1), Ui.T(dead ? "" : Ui.Q(i.Qty), 17, true).Margin(10, 0, 10, 0).At(0, 2));
+        var g = Ui.Grid("", "28,*,auto", icon, Ui.Col(name, detail).At(0, 1), Typed(Ui.T(dead ? "" : Ui.Q(i.Qty), 17, true).Margin(10, 0, 10, 0), i, _qtyCells, () => TypeQty(i), "Click to type the quantity").At(0, 2));
         g.MinHeight = 48;
         var about = dead ? i.VoidReason : i.Comment;
         if (about != "") ((StackPanel)g.Children[1]).Children.Add(Ui.T(about, 12).Margin(0, 0, 0, 3));
@@ -521,10 +590,17 @@ partial class SalePage : Page
         if (searching) tiles.AddRange(Found().Select(p => (Func<UIElement>)(() => Tile(p))));
         else
         {
+            _quick ??= S.QuickProducts(_products, 30);
+            if (_group == null && _quick.Value.List.Count > 0) tiles.Add(() => Tile(Own));
+            if (_group == Own.Id)
+            {
+                tiles.AddRange(_quick.Value.List.Select(p => (Func<UIElement>)(() => Tile(p))));
+                tiles.Add(() => Colour(Ui.B(Ui.Grid("*,26", "", TileName("Choose the buttons"), Ui.Icon(Glyph.Edit, 18).At(1)), () => Ui.Go(ChooseQuick), "Tile"), ""));
+            }
             tiles.AddRange(_groups.Where(g => g.ParentId == _group).Select(g => (Func<UIElement>)(() => Tile(g))));
             tiles.AddRange(_products.Where(p => p.GroupId == _group).Select(p => (Func<UIElement>)(() => Tile(p))));
         }
-        var here = !searching && _group != null ? _groups.FirstOrDefault(g => g.Id == _group) : null;
+        var here = searching || _group == null ? null : _group == Own.Id ? Own : _groups.FirstOrDefault(g => g.Id == _group);
         // The "back" tile keeps its place on every page.
         var size = _tiles.Columns * _tiles.Rows - (here == null ? 0 : 1);
         var pages = Math.Max(1, (tiles.Count + size - 1) / size);
@@ -541,6 +617,11 @@ partial class SalePage : Page
         col.VerticalAlignment = VerticalAlignment.Center;
         _none.Children.Add(col);
     }
+
+    /// <summary>The cashier's quick buttons, shown as one more group in the tiles.</summary>
+    static readonly ProductGroup Own = new() { Id = -1, Name = "Quick buttons", Color = "#1B74BE" };
+
+    async Task ChooseQuick() { if (await QuickButtons.Edit(_products)) Ui.Main.ToSale(); }
 
     void Go(int page) { _page = page; Tiles(); }
 
@@ -569,7 +650,7 @@ partial class SalePage : Page
 
     Button Tile(ProductGroup g)
     {
-        var icon = Ui.Icon(Glyph.Folder, 18);
+        var icon = Ui.Icon(g == Own ? Glyph.Star2 : Glyph.Folder, 18);
         icon.Opacity = 0.75;
         return Colour(Ui.B(Ui.Grid("*,26", "", TileName(g.Name), icon.At(1)), () => { _group = g.Id; _page = 0; Tiles(); }, "Tile"), g.Color);
     }
@@ -602,7 +683,7 @@ partial class SalePage : Page
         var qty = _nextQty > 0 ? _nextQty : Money.TryParseQty(S.Setting("order.defaultQty"), out var d) && d > 0 ? d : Money.One;
         if (_nextQty == 0 && !p.UseDefaultQuantity && pack == null)
         {
-            var typed = await Ui.Number("Quantity", "1", p.UnitName == "" ? p.Name : $"{p.Name} · {p.UnitName}");
+            var typed = await AskQty("1", p.UnitName == "" ? p.Name : $"{p.Name} · {p.UnitName}", part, pack == null ? p.PriceWithTax : p.PriceOf(pack));
             if (typed == null) return;
             qty = QtyOf(typed, part, p.Name);
         }
@@ -612,6 +693,9 @@ partial class SalePage : Page
         if (_search.Text != "") _search.Clear();
         _search.Focus();
     }
+
+    static Task<string?> AskQty(string start, string note, bool part, long price) => Ui.Number("Quantity", start, note, ready: part ? ["0.25", "0.5", "0.75", "1", "1.5", "2", "3", "5"] : ["1", "2", "3", "4", "5", "6", "10", "12"],
+        live: price == 0 ? null : t => Money.TryParseQty(t, out var q) && q > 0 ? $"{Ui.Q(q)} × {Ui.M(price)} = {Ui.M(Money.Times(price, q))}" : "");
 
     static long QtyOf(string text, bool fraction, string name)
     {
@@ -628,13 +712,13 @@ partial class SalePage : Page
         O.NotLocked();
         if (Selected is { State: ItemState.New } i)
         {
-            var typed = await Ui.Number("Quantity", Ui.Q(i.Qty), i.NameAndPack);
+            var typed = await AskQty(Ui.Q(i.Qty).Replace(",", ""), i.NameAndPack, i.AllowFraction, i.Price);
             if (typed == null) return;
             O.SetQty(i, QtyOf(typed, i.AllowFraction, i.Name));
             Refresh(i);
             return;
         }
-        var next = await Ui.Number("Quantity", "1", "For the next product you add");
+        var next = await AskQty("1", "For the next product you add", false, 0);
         if (next == null) return;
         _nextQty = QtyOf(next, true, "");
         ShowNextQty();
@@ -708,16 +792,20 @@ partial class SalePage : Page
 
     async Task NewSale() { if (await Dialogs.LeaveSale()) Ui.Main.NewSale(); }
 
-    void Save()
+    void Save() => Ui.Go(Hold);
+
+    /// <summary>The sale waits while the next customer is served. A name helps to find it again; Enter alone is enough.</summary>
+    async Task Hold()
     {
         if (O.NewItems == 0) throw new ShopException("There are no new items to save.");
+        if (O.Id == 0 && O.Note == "" && S.Flag("hold.ask") && !await Dialogs.HoldName(O)) return;
         Counter.Saving(O, () => S.SaveOrder(O));
-        var n = O.Number;
+        var name = O.Note != "" ? O.Note : O.Customer?.Name ?? (O.Number.All(char.IsAsciiDigit) ? $"Sale {O.Number}" : O.Number);
         Ui.Main.NewSale();
-        Ui.Main.Toast(_easy ? $"Sale {n} is on hold. Press On hold to open it again." : $"Sale {n} saved. Find it under View open sales.");
+        Ui.Main.Toast($"{name} is on hold. Press F5 to open it again.");
     }
 
-    void Pay()
+    internal void Pay()
     {
         if (!O.HasItems) throw new ShopException("There are no items to pay.");
         Ui.Main.Show(new PaymentPage());
@@ -739,11 +827,19 @@ partial class SalePage : Page
 
     public override bool OnKey(Key k)
     {
+        if (InPlace.Open is { } typing)
+        {
+            if (typing.OnKey(k)) { _search.Focus(); return true; }
+            if (k is < Key.F1 or > Key.F12 || !typing.Close(true)) return false;
+        }
         switch (k)
         {
+            case Key.F1: Ui.Main.Show(new HelpPage()); return true;
+            case Key.F5: Ui.Main.Show(new OpenSalesPage()); return true;
+            case >= Key.D1 and <= Key.D9 when Keyboard.Modifiers == ModifierKeys.Control: Quick(k - Key.D1); return true;
             case Key.F2: if (O.HasItems) Ui.Go(Discount); return true;
             case Key.F3: _search.Focus(); _search.SelectAll(); return true;
-            case Key.F4: Ui.Go(Quantity); return true;
+            case Key.F4: if (Selected is { State: ItemState.New } one) TypeQty(one); else Ui.Go(Quantity); return true;
             case Key.F6: Ui.Go(PriceCheck); return true;
             case Key.F11: Ui.Go(Counter.OpenDrawer); return true;
             case Key.F7: if (O.HasItems) Ui.Go(Transfer); return true;
@@ -765,45 +861,107 @@ partial class SalePage : Page
         }
     }
 
-    /// <summary>A scanner types the code and presses Enter, so an exact barcode or code goes first.</summary>
+    /// <summary>Enter in the search box: a whole barcode or code first, then what is marked in the list.</summary>
     async Task EnterSearch()
     {
         var q = _search.Text.Trim();
+        if (await Known(q)) return;
+        if (_live.IsVisible) { await AddLive(); return; }
         var found = Found();
-        if (_products.FirstOrDefault(p => p.PackByBarcode(q) != null) is { } whole) { _search.Clear(); await AddProduct(whole, whole.PackByBarcode(q)); return; }
-        var exact = _products.FirstOrDefault(p => p.Barcodes.Contains(q)) ?? _products.FirstOrDefault(p => p.Code.Equals(q, StringComparison.CurrentCultureIgnoreCase));
-        // A label from the scale holds the product and its weight; a loyalty card holds the customer.
-        if (exact == null && S.Weighed(q, _products) is { } weighed) { _search.Clear(); _nextQty = weighed.Qty; await AddProduct(weighed.Product); return; }
-        if (exact == null && S.CustomerByCard(q) is { } member) { _search.Clear(); O.NotLocked(); Dialogs.SetCustomer(O, member); Refresh(); Ui.Main.Toast($"Customer: {member.Name}"); return; }
-        if (exact == null && _live.IsVisible) { await AddLive(); return; }
-        var hit = exact ?? (found.Count == 1 ? found[0] : null);
-        if (hit != null) { _search.Clear(); await AddProduct(hit); return; }
-        if (found.Count > 0) return;
-        // A receipt was scanned: something is coming back.
-        if (S.SaleByReceiptCode(q) is { } bill) { _search.Clear(); await Dialogs.Refund(bill); return; }
+        if (found.Count == 1) { _search.Clear(); await AddProduct(found[0]); return; }
+        if (found.Count == 0) await Unknown(q);
+    }
+
+    public override bool TakesScans => true;
+
+    /// <summary>From the scanner. What somebody was typing in the search box is dropped: the scan is what counts now.</summary>
+    public override void OnScan(string code)
+    {
+        InPlace.Open?.Close(true);
+        _search.Clear();
+        Ui.Go(async () => { if (!await Known(code)) await Unknown(code); });
+    }
+
+    /// <summary>A product or its pack, a label from the scale, a loyalty card, or a receipt that comes back.</summary>
+    async Task<bool> Known(string q)
+    {
+        if (ScanCode.Find(_products, q) is var (product, pack)) { _search.Clear(); await AddProduct(product, pack); return true; }
+        if (S.Weighed(q, _products) is { } weighed) { _search.Clear(); _nextQty = weighed.Qty; await AddProduct(weighed.Product); return true; }
+        if (S.CustomerByCard(q) is { } member) { _search.Clear(); O.NotLocked(); Dialogs.SetCustomer(O, member); Refresh(); Ui.Main.Toast($"Customer: {member.Name}"); return true; }
+        if (S.SaleByReceiptCode(q) is { } bill) { _search.Clear(); await Dialogs.Refund(bill); return true; }
+        return false;
+    }
+
+    async Task Unknown(string q)
+    {
         if (S.Flag("sound")) System.Media.SystemSounds.Hand.Play();
+        _search.Text = q;
         _search.SelectAll();
+        if (S.Products().Any(p => !p.Enabled && ScanCode.Find([p], q) != null)) throw new ShopException("This product is switched off. A manager can switch it on: Management, Products.");
         // A new barcode: a manager can add the product on the spot.
-        if (S.CurrentUser.IsManager && q.Length >= 6 && q.All(char.IsAsciiDigit)
-            && await Ui.Confirm("Barcode not found", $"No product has the barcode {q}.\n\nAdd a new product with it?", "New product"))
+        if (S.CurrentUser.IsManager && q.Length >= 6 && q.Any(char.IsAsciiDigit)
+            && await Ui.Confirm("Barcode not found", $"No product has this code yet:\n{q}\n\nAdd a new product with it?", "New product"))
         {
-            var made = new Product { Code = S.NextProductCode(), Barcodes = [q] };
+            var made = new Product { Code = S.NextProductCode(), Barcodes = [ScanCode.ToKeep(q)] };
             if (!await Forms.Product(made)) return;
             Ui.Main.ToSale();
             await Ui.Main.Sale!.AddProduct(S.Products().First(x => x.Id == made.Id));
             return;
         }
-        throw new ShopException($"No results for \"{q}\"");
+        throw new ShopException($"No product found for \"{q}\"");
     }
 
-    /// <summary>Typing (or scanning) anywhere goes to the search box.</summary>
+    /// <summary>
+    /// Typing anywhere goes to the search box. With the box empty, + and − change the quantity of the chosen item;
+    /// a number and then * is the quantity of the next product.
+    /// </summary>
     public override void OnText(TextCompositionEventArgs e)
     {
+        var free = Keyboard.FocusedElement is not TextBox || _search.IsKeyboardFocused;
+        if (free && e.Text is "+" or "-" && _search.Text == "" && O.Items.Any(i => i.Counts)) { e.Handled = true; Ui.Try(() => More(e.Text == "+" ? Money.One : -Money.One)); return; }
+        if (free && e.Text is "*")
+        {
+            e.Handled = true;
+            if (_search.Text.Trim() == "") { Ui.Go(Quantity); return; }
+            if (!Money.TryParseQty(_search.Text, out var q) || q <= 0) return;
+            _search.Clear();
+            _nextQty = q;
+            _items.SelectedItem = null;
+            ShowNextQty();
+            Ui.Main.Toast($"{Ui.Q(q)} of the next product");
+            return;
+        }
         if (Keyboard.FocusedElement is TextBox || string.IsNullOrWhiteSpace(e.Text) || char.IsControl(e.Text[0])) return;
         _search.Text += e.Text;
         _search.CaretIndex = _search.Text.Length;
         _search.Focus();
         e.Handled = true;
+    }
+
+    /// <summary>One more or one less of the chosen item, or of the last one when none is chosen.</summary>
+    void More(long by)
+    {
+        O.NotLocked();
+        var i = Selected is { Counts: true } chosen ? chosen : O.Items.Last(x => x.Counts);
+        if (i.State == ItemState.New) { Step(i, by); return; }
+        // It is already saved: one more of it is a new line, one less has to be a delete with its reason.
+        if (by < 0) throw new ShopException("This item is already saved. Press Del to take it off.");
+        var p = ProductOf(i) ?? throw new ShopException("This product is no longer for sale.");
+        Ui.Go(() => AddProduct(p, p.Packs.FirstOrDefault(k => i.IsPack && k.Label == i.Unit)));
+    }
+
+    void Quick(int n)
+    {
+        _quick ??= S.QuickProducts(_products, 30);
+        if (_quick.Value.List.ElementAtOrDefault(n) is { } p) Ui.Go(() => AddProduct(p));
+    }
+
+    internal Task QuantityForShots() => Quantity();
+    internal void TypeForShots(string text, Key then) { TypeQty(O.Items.Last(i => i.Counts)); InPlace.Open!.Box.Text = text; if (then != Key.None) OnKey(then); }
+
+    internal void PressForShots(string text)
+    {
+        foreach (var c in text) OnText(new(InputManager.Current.PrimaryKeyboardDevice, new TextComposition(InputManager.Current, _search, c.ToString())) { RoutedEvent = TextCompositionManager.TextInputEvent });
     }
 
     internal void Open(string group) { _group = _groups.FirstOrDefault(g => g.Name == group)?.Id; _page = 0; Tiles(); }

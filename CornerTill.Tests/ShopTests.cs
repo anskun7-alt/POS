@@ -60,13 +60,13 @@ public partial class ShopTests : IDisposable
     public void Sale_with_change_gets_a_number_and_lines()
     {
         var d = Pay(With((P("Zinger", 450), 1), (P("Fries", 180), 2)), _cash, 100_000);
-        Assert.Equal("S1-2026-000001", d.Number);
+        Assert.Equal($"{_now:ddMMyy}0001", d.Number);
         Assert.Equal("1", d.OrderNumber);
         Assert.Equal(81_000, d.Total);
         Assert.Equal(19_000, d.Change);
         Assert.True(d.IsPaid);
         Assert.Equal(2, _s.Lines(d.Id).Count);
-        Assert.Equal("S1-2026-000002", Pay(With((P("Tea", 50), 1)), _card).Number);
+        Assert.Equal($"{_now:ddMMyy}0002", Pay(With((P("Tea", 50), 1)), _card).Number);
     }
 
     [Fact]
@@ -242,7 +242,7 @@ public partial class ShopTests : IDisposable
         Assert.Equal(["Cash", "Card"], z.Tenders.Select(t => t.Name));
         Assert.Throws<ShopException>(() => _s.CloseDay());
         var d = Pay(With((p, 1)), _cash);
-        Assert.Equal(("1", "S1-2026-000003"), (d.OrderNumber, d.Number));
+        Assert.Equal(("1", $"{_now:ddMMyy}0003"), (d.OrderNumber, d.Number));
         Assert.Equal(z.CashInDrawer, _s.ZReports().Single().CashInDrawer);
     }
 
@@ -563,6 +563,7 @@ public partial class ShopTests : IDisposable
     [Fact]
     public void Each_register_has_its_own_numbers_cash_and_day()
     {
+        _s.SetBillFormat("S#-yyyy-000000");
         var tea = P("Tea", 50);
         Assert.False(_s.ManyRegisters);
         Pay(With((tea, 2)), _cash);

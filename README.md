@@ -34,12 +34,23 @@ wrong, please open an issue and it will be corrected.
 | **Reasons for lost goods,** with a report for each product and reason | A loss paper, but no list of reasons found |
 | **A paper to sign for the shop** with refunds and credit sales, beside the customer's copy | A number of equal copies |
 | **Unit of measurement from a list** | Typed by hand |
+| **Type in the list:** quantity and price on the sale, and price, cost and stock in the product list | Not found |
+| **Every cashier's own quick buttons,** from the stock list, with Ctrl + 1 to 9 | Products marked as featured, the same for everyone |
+| **Scanner test:** shows what the scanner sends and what to set when it is wrong | Not found |
+| **The sale on the screen comes back after a power cut** | Not found |
 | **Dark and light on the home screen,** in the middle of a sale | Has six colour schemes, chosen in its settings |
 
 ### Where Aronium does more
 More languages, e-mail, several warehouses, fiscal printers, product pictures, A4 invoices and quotations, and finer rights for each user.
 
 ## What else is in it
+- **Three sale screens,** changed at any time with the Layout button: Simple, Classic (every button, the way Aronium users know it) and Product tiles. Each cashier has their own choice.
+- **Receipt numbers the shop chooses:** the date and a daily counter (`1712260001`), other ready patterns from a list, or your own. Only a manager can change it.
+- **A tour on the real screen** at the first start, and guides in the program (F1).
+- **Dashboard** for a day, week, month or year, each compared with the period before.
+- **On hold:** give a waiting sale a name, find it again, look inside, go on or take the money.
+- **Scanner:** barcodes, QR and GS1 codes, weight labels, loyalty cards and receipts, wherever the cursor is.
+- **Number pad and on-screen keyboard** stay closed until somebody opens them.
 - **Selling:** scan or search, discounts, customers, hold a sale, split payments, credit, refunds, voids, cash in and out, end of day.
 - **Prices:** offers (percent off, fixed price, buy some get some free) with dates, hours and week days; price lists; loyalty points.
 - **Stock:** purchases, returns to suppliers, losses, counts, expiry dates, what to buy, and what came in and went out in any period.
@@ -49,7 +60,7 @@ More languages, e-mail, several warehouses, fiscal printers, product pictures, A
 - **Takeaway and dine in:** takeaway is on and dine in is off at first. The choice shows only when both are on. Tables come with dine in.
 - **Equipment:** receipt printer (80 and 58 mm), cash drawer, kitchen ticket, second screen for the customer, weight labels, price tags.
 - **Your shop's name and logo** on receipts (Management › My company).
-- **Backup,** and bringing one back after showing what is inside.
+- **Backup** every day by itself or by hand, and bringing one back after showing what is inside.
 
 | Management | Products |
 |---|---|
@@ -57,7 +68,10 @@ More languages, e-mail, several warehouses, fiscal printers, product pictures, A
 | ![Profit](docs/pictures/profit.png) | ![Offers](docs/pictures/offers.png) |
 
 ## Keys
-F2 discount · F3 search · F4 quantity · F6 price check · F7 transfer · F8 new sale · F9 hold · F10 pay · F11 drawer · F12 quick cash · Del remove · Esc back
++ and − one more or less · 5 * five of the next product · Ctrl + 1 to 9 quick buttons · F1 help · F2 discount · F3 search · F4 quantity · F5 on hold · F6 price check · F7 transfer · F8 new sale · F9 hold · F10 pay · F11 drawer · F12 quick cash · Del remove · Esc back
+
+## Guides
+[The whole guide](docs/CornerTill%20guide.pdf) · [Scanner](docs/Scanner%20guide.pdf) · [Keys](docs/Keys.pdf). The same texts are in the program (F1). `python tools/guides.py` makes the PDFs from `docs/guide`.
 
 ## Not ready yet
 - One computer, one shop: several tills cannot share their data yet. A shared online part is planned.
@@ -73,6 +87,8 @@ Needs Windows 10 or 11 (64-bit) and the [.NET 10 SDK](https://dotnet.microsoft.c
 | Tests | `dotnet test CornerTill.Tests` |
 | One finished file, nothing to install | `publish.ps1` makes `CornerTill-ready\CornerTill.exe` and checks that it runs |
 | Pictures of every screen, with made-up data | `shots.ps1` |
+
+A file `shop.json` beside the program sets it up for one shop at the first start: `{ "name": "…", "branch": "…", "address": "…", "phone": "…", "manager": "…", "logo": "logo.png", "billFormat": "ddmmyy0000" }`. Everything in it can be changed later in the program.
 
 At the first start there is a manager without a PIN. Set one in Management › Users & security.
 

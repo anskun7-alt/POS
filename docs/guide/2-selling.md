@@ -1,0 +1,50 @@
+# Selling
+
+## A normal sale
+1. Scan each product. You do not need to click anywhere first.
+2. No barcode? Type part of the name and press `Enter`, or press its quick button.
+3. Press the note the customer gives you. The till finishes the sale and shows the change.
+
+For a card, for credit, or for two ways of paying, press **Pay** (`F10`) instead.
+
+![The simple sale screen](../pictures/sale_light.png)
+
+## More or less of something
+- Click the quantity in the list, type the new one, and press `Enter`. `Esc` leaves it as it was. The price works the same way when the product allows another price.
+- `+` one more and `-` one less of the last item, or of the item you chose in the list.
+- `5` then `*` then scan: five of the next product. It works for any number.
+- `F4` does the same for the chosen item. The **Quantity** button opens a window with big buttons and a number pad for a touch screen.
+- `Del` takes the chosen item off.
+
+![Typing the quantity in the list](../pictures/type.png)
+
+A manager can double-click a product's name to change the product itself.
+
+> The search box must be empty for `+` and `-`. Press `Esc` to empty it.
+
+## Your quick buttons
+The till shows what sells most. To choose yourself, press **Change** above the buttons. On the left is everything you sell: press **Add**, or scan it. On the right are your buttons: move them up or down, or take them off. The first nine have the keys `Ctrl + 1` to `Ctrl + 9`.
+
+![Choosing the quick buttons](../pictures/quick.png)
+
+Every cashier has their own buttons. A manager can switch on **For every cashier** before saving. **Show what sells most** goes back to the automatic buttons.
+
+## Somebody has to wait
+1. Press **Hold** (`F9`). Type a name if you like, such as "man with the blue car", or choose the customer. Then press `Enter`.
+2. Serve the next person.
+3. Press `F5` to see who is waiting. Type a name, or use the up and down keys. What is in the sale is shown beside it.
+4. `Enter` goes on with the sale. `F10` takes the money straight away.
+
+![Who is waiting](../pictures/on_hold.png)
+
+## Something comes back
+1. Press **Refund** and scan the receipt. No receipt? Type the customer's name, the phone number or the product.
+2. Type how many of each item come back, and choose why.
+3. Choose how the money is given back, and finish.
+
+Good products go back on the shelf by themselves. With the reason spoiled, expired or damaged they do not; they are written down as a loss. The same item cannot be given back twice, and a discount on the bill is taken into account.
+
+![A refund](../pictures/refund.png)
+
+## Number pad and on-screen keyboard
+Both stay closed, because the keyboard is faster. For a touch screen, or when the keyboard is broken, press the small **Number pad** button in the window, or **Keyboard** at the top. The till remembers if you keep the number pad open.

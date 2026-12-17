@@ -115,6 +115,7 @@ static class Lists
     {
         var p = Ui.Panel(Ui.Grid("auto,*", "", Ui.T(title, 15, true).Margin(0, 0, 0, 12), body.At(1)), "BgDark", pad: 14);
         p.Margin = new(0, 0, 10, 10);
+        p.CornerRadius = new(8);
         return p;
     }
 
@@ -132,37 +133,60 @@ static class Lists
         >= 1000_00 => (paisa / 1000_00m).ToString("0.#") + "k", _ => (paisa / 100m).ToString("0"),
     };
 
-    /// <summary>Standing columns, one colour, the figure in a note when the mouse is on one.</summary>
-    public static FrameworkElement Columns(IReadOnlyList<(string Name, long Amount)> data, double height = 190)
+    /// <summary>Pairs of standing columns: this period in the main colour, the one before it in grey beside it.</summary>
+    public static FrameworkElement Compare(IReadOnlyList<SalesPoint> data, string now, string before, double height = 210)
     {
-        var max = Math.Max(1, data.Max(d => d.Amount));
-        var g = new Grid { Height = height };
+        if (data.All(d => d.Now <= 0 && d.Before <= 0)) return Empty("No sales in this period or the one before it");
+        const double foot = 22, room = 18;
+        // A round number at the top, so the lines can be read.
+        double top = Math.Max(1, data.Max(d => Math.Max(d.Now, d.Before))), step = Math.Pow(10, Math.Floor(Math.Log10(top)));
+        top = new[] { 1, 2, 4, 5, 10 }.Select(m => m * step).First(m => m >= top);
+        var plot = new Grid { Height = height };
+        var full = height - foot - room;
+        foreach (var part in new[] { 0, 0.5, 1 })
+        {
+            var line = Ui.Line();
+            line.VerticalAlignment = VerticalAlignment.Bottom;
+            line.Margin = new(62, 0, 0, foot + part * full);
+            if (part > 0) line.Opacity = 0.5;
+            var t = Ui.T(Short((long)(top * part)), 11.5, false, "FgDim");
+            (t.HorizontalAlignment, t.VerticalAlignment, t.Width, t.TextAlignment, t.Margin) = (HorizontalAlignment.Left, VerticalAlignment.Bottom, 54, TextAlignment.Right, new(0, 0, 0, foot + part * full - 8));
+            plot.Children.Add(line);
+            plot.Children.Add(t);
+        }
+        var g = new Grid { Margin = new(62, 0, 0, 0) };
         g.RowDefinitions.Add(new());
-        g.RowDefinitions.Add(new() { Height = new(22) });
-        var line = Ui.Line();
-        line.VerticalAlignment = VerticalAlignment.Bottom;
-        g.Children.Add(line.At(0, 0, 1, data.Count));
+        g.RowDefinitions.Add(new() { Height = new(foot) });
+        var best = data.MaxBy(d => d.Now)!;
         for (var i = 0; i < data.Count; i++)
         {
             g.ColumnDefinitions.Add(new());
-            var (name, amount) = data[i];
-            var h = Math.Max(0, amount) / (double)max * (height - 22 - 20);
-            var bar = new Border { Height = amount > 0 ? Math.Max(2, h) : 0, MaxWidth = 34, CornerRadius = new(4, 4, 0, 0), Margin = new(2, 0, 2, 1) }.Res(Border.BackgroundProperty, "Accent");
-            var top = amount == max ? Ui.T(Short(amount), 12, true) : Ui.T("", 12);
-            top.HorizontalAlignment = HorizontalAlignment.Center;
-            top.TextTrimming = TextTrimming.None;
-            var col = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
-            col.Children.Add(top);
-            col.Children.Add(bar);
-            // The whole height answers the mouse, not only the column.
-            g.Children.Add(new Border { Child = col, Background = Brushes.Transparent, ToolTip = $"{name}: {Ui.M(amount)}" }.At(0, i));
-            var label = Ui.T(name, 11, false, "FgDim");
-            label.HorizontalAlignment = HorizontalAlignment.Center;
-            label.TextTrimming = TextTrimming.None;
+            var d = data[i];
+            FrameworkElement Bar(long amount, string colour)
+            {
+                var b = new Border { Height = amount > 0 ? Math.Max(2, amount / top * full) : 0, MaxWidth = 18, VerticalAlignment = VerticalAlignment.Bottom, CornerRadius = new(3, 3, 0, 0), Margin = new(1, 0, 1, 0) }.Res(Border.BackgroundProperty, colour);
+                if (amount != best.Now || colour != "Accent" || amount <= 0) return b;
+                var says = Ui.T(Short(amount), 12, true);
+                (says.HorizontalAlignment, says.TextTrimming) = (HorizontalAlignment.Center, TextTrimming.None);
+                var col = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Children = { new Canvas { Height = 17, Children = { says } }, b } };
+                says.Loaded += (_, _) => Canvas.SetLeft(says, (col.ActualWidth - says.ActualWidth) / 2);
+                return col;
+            }
+            var pair = Ui.Grid("", "*,*", Bar(d.Before, "Before"), Bar(d.Now, "Accent").At(0, 1));
+            pair.Margin = new(data.Count > 20 ? 1 : 4, 0, data.Count > 20 ? 1 : 4, 0);
+            pair.MaxWidth = 44;
+            var hit = new Border { Child = pair, Background = Brushes.Transparent, ToolTip = $"{d.Name}\n{now}: {Ui.M(d.Now)}\n{before}: {Ui.M(d.Before)}" };
+            hit.MouseEnter += (_, _) => hit.Res(Border.BackgroundProperty, "RowHover");
+            hit.MouseLeave += (_, _) => hit.Background = Brushes.Transparent;
+            g.Children.Add(hit.At(0, i));
+            var label = Ui.T(data.Count > 12 && i % 2 == 1 ? "" : d.Name, 12, false, "FgDim");
+            (label.HorizontalAlignment, label.TextTrimming) = (HorizontalAlignment.Center, TextTrimming.None);
             g.Children.Add(label.At(1, i));
         }
         ToolTipService.SetInitialShowDelay(g, 0);
-        return g;
+        plot.Children.Add(g);
+        static UIElement Key(string colour, string text) => Ui.Row(new Border { Width = 12, Height = 12, CornerRadius = new(3), Margin = new(0, 0, 7, 0) }.Res(Border.BackgroundProperty, colour), Ui.T(text, 13, false, "FgDim").Margin(0, 0, 20, 0));
+        return Ui.Col(Ui.Row(Key("Accent", now), Key("Before", before)).Margin(62, 0, 0, 2), plot);
     }
 
     /// <summary>Lying bars, biggest first.</summary>

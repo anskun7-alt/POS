@@ -36,6 +36,7 @@ public sealed partial class Shop
         if (o.Number == "") o.Number = NextOrderNumber();
         foreach (var i in o.Items.Where(i => i.State == ItemState.New)) { i.State = ItemState.Confirmed; i.Round = round; }
         WriteOrder(o);
+        DropDraft();
         return 0;
     });
 
@@ -43,8 +44,8 @@ public sealed partial class Shop
     {
         if (o.Id == 0)
             o.Id = _db.Insert("INSERT INTO pos_order (number, user_name, service, created_at, register_id) VALUES ($1,$2,$3,$4,$5)", o.Number, o.UserName, o.Service, Now, RegisterId);
-        _db.Run("UPDATE pos_order SET number=$2, customer_id=$3, service=$4, discount_kind=$5, discount_value=$6, locked=$7, tax_free=$8 WHERE id=$1",
-            o.Id, o.Number, o.Customer?.Id, o.Service, o.Discount.Kind, o.Discount.Value, o.Locked, o.TaxFree);
+        _db.Run("UPDATE pos_order SET number=$2, customer_id=$3, service=$4, discount_kind=$5, discount_value=$6, locked=$7, tax_free=$8, note=$9 WHERE id=$1",
+            o.Id, o.Number, o.Customer?.Id, o.Service, o.Discount.Kind, o.Discount.Value, o.Locked, o.TaxFree, o.Note);
         _db.Run("DELETE FROM pos_order_item WHERE order_id = $1", o.Id);
         foreach (var i in o.Items)
             i.Id = _db.Insert("INSERT INTO pos_order_item (order_id, product_id, code, name, unit, allow_fraction, price_change, price, tax_rate, qty, " +
@@ -59,7 +60,7 @@ public sealed partial class Shop
         var o = LoadOrder(x.Id);
         return new OpenOrderInfo
         {
-            Id = x.Id, RegisterName = x.Register, Number = o.Number, UserName = o.UserName, CustomerName = o.Customer?.Name ?? "", CreatedAt = o.CreatedAt,
+            Id = x.Id, RegisterName = x.Register, Number = o.Number, UserName = o.UserName, CustomerName = o.Customer?.Name ?? "", Phone = o.Customer?.Phone ?? "", Note = o.Note, CreatedAt = o.CreatedAt,
             Items = o.Items.Count(i => i.Counts), Total = o.Totals.Total, Locked = o.Locked,
         };
     }).ToList();
@@ -70,7 +71,7 @@ public sealed partial class Shop
         {
             Id = id, Number = r.Text("number"), UserName = r.Text("user_name"), Service = (ServiceType)r.Int("service"),
             Discount = new((DiscountKind)r.Int("discount_kind"), r.Long("discount_value")), Locked = r.Bool("locked"),
-            TaxFree = r.Bool("tax_free"), CreatedAt = r.Time("created_at"),
+            TaxFree = r.Bool("tax_free"), CreatedAt = r.Time("created_at"), Note = r.Text("note"),
         }, id).FirstOrDefault() ?? throw new ShopException("This sale is no longer open.");
         var customer = _db.Scalar("SELECT customer_id FROM pos_order WHERE id = $1", id);
         if (customer != 0) o.Customer = CustomerById(customer);
@@ -84,6 +85,15 @@ public sealed partial class Shop
         }, id));
         Prepare(o);
         return o;
+    }
+
+    /// <summary>The name of a sale on hold. "" = none.</summary>
+    public void SetNote(Order o, string note)
+    {
+        note = note.Trim();
+        if (note.Length > 60) throw new ShopException("Keep the name under 60 letters.");
+        o.Note = note;
+        if (o.Id != 0) _db.Run("UPDATE pos_order SET note = $2 WHERE id = $1", o.Id, note);
     }
 
     public void SetLocked(Order o, bool locked)
@@ -121,6 +131,7 @@ public sealed partial class Shop
         if (VoidOrderNeedsReason(o)) reason = Need(reason, "Enter the void reason.");
         foreach (var i in o.Items.Where(i => i.State == ItemState.Confirmed || (i.State == ItemState.New && Flag("void.trackNew")))) LogVoid(o, i, reason);
         RemoveOrder(o.Id);
+        DropDraft();
         return 0;
     });
 
@@ -164,7 +175,7 @@ public sealed partial class Shop
         if (items.Count == 0) throw new ShopException("There are no items to pay.");
         CheckStock(items);
         Prepare(o, items);
-        var totals = OrderTotals.Of(items, o.Discount, o.TaxFree || o.Customer?.TaxExempt == true);
+        var totals = OrderTotals.Of(items, o.Discount, o.TaxFree || o.Customer?.TaxExempt == true, o.Whole);
         if (parts.Count == 0) throw new ShopException("Choose a payment type.");
         if (parts.Any(p => p.Amount < 0 || (p.Amount == 0 && totals.Total > 0))) throw new ShopException("Every payment needs an amount.");
         if (parts.Sum(p => p.Amount) != totals.Total) throw new ShopException("The payments do not add up to the total.");
@@ -185,6 +196,7 @@ public sealed partial class Shop
             WriteOrder(o);
         }
         else if (o.Id != 0) RemoveOrder(o.Id);
+        DropDraft();
         return Document(doc)!;
     });
 
@@ -193,11 +205,12 @@ public sealed partial class Shop
     {
         var at = Now;
         var seq = _db.Scalar("SELECT COALESCE(MAX(seq), 0) + 1 FROM document WHERE year = $1 AND is_refund = $2 AND register_id = $3", at.Year, refund, RegisterId);
+        var bill = NextBill(Setting("bill.format"), refund, at);
         return _db.Insert("INSERT INTO document (is_refund, number, year, seq, order_number, service, user_name, customer_id, customer_name, " +
-            "before_discount, discount, subtotal, tax, total, tendered, change_due, refund_of, note, created_at, user_id, register_id) " +
-            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)",
-            refund, $"{(refund ? "RF" : "S")}{RegisterId}-{at.Year}-{seq:000000}", at.Year, seq, orderNo, service, CurrentUser.Name, customer, customerName,
-            t.BeforeDiscount, t.Discount, t.Subtotal, t.Tax, t.Total, tendered, change, refundOf, note, at, CurrentUser.Id, RegisterId);
+            "before_discount, discount, subtotal, tax, total, tendered, change_due, refund_of, note, created_at, user_id, register_id, bill_key, bill_count) " +
+            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)",
+            refund, bill.Number, at.Year, seq, orderNo, service, CurrentUser.Name, customer, customerName,
+            t.BeforeDiscount, t.Discount, t.Subtotal, t.Tax, t.Total, tendered, change, refundOf, note, at, CurrentUser.Id, RegisterId, bill.Key, bill.Count);
     }
 
     void AddLine(long doc, long? product, string code, string name, string unit, long price, long qty, long discount, long tax, long total, string comment, long? of, long contains, long taxRate, string offer)
@@ -283,14 +296,14 @@ public sealed partial class Shop
         return rate == 0 ? "Tax" : Taxes().Where(t => t.Rate == rate).ToList() is [var one] ? $"{one.Name} {percent}" : "Tax " + percent;
     }
 
-    /// <summary>Takes the full number, the receipt's barcode, or just its last digits ("12" = bill 12 of this year on this till).</summary>
+    /// <summary>Takes the full number, the receipt's barcode, or just its counter ("12" = bill 12 of today, or of this month or year, as the numbers count).</summary>
     public SaleDocument? FindSale(string number)
     {
         number = number.Trim();
         if (IsReceiptCode(number)) return SaleByReceiptCode(number);
-        if (number.Length is > 0 and < 10 && number.All(char.IsAsciiDigit))
-            return _db.Query(DocumentSelect + "WHERE d.seq = $1 AND d.year = $2 AND d.register_id = $3 AND d.is_refund = 0", ReadDocument, long.Parse(number), Now.Year, RegisterId).FirstOrDefault();
-        return _db.Query(DocumentSelect + "WHERE d.number = $1 COLLATE NOCASE AND d.is_refund = 0", ReadDocument, number).FirstOrDefault();
+        if (_db.Query(DocumentSelect + "WHERE d.number = $1 COLLATE NOCASE AND d.is_refund = 0", ReadDocument, number).FirstOrDefault() is { } exact) return exact;
+        if (number.Length is 0 or > 8 || !number.All(char.IsAsciiDigit)) return null;
+        return _db.Query(DocumentSelect + "WHERE d.bill_key = $1 AND d.bill_count = $2 AND d.is_refund = 0", ReadDocument, BillFormat.Key(Setting("bill.format"), Now, RegisterId), long.Parse(number)).FirstOrDefault();
     }
 
     public List<SaleLine> Lines(long document) => _db.Query(

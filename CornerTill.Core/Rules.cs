@@ -143,12 +143,14 @@ public record OrderTotals(long BeforeDiscount, long Discount, long Subtotal, lon
     /// The cart discount is shared over the lines by amount, the last one taking
     /// the remainder, so the lines always add up to the bill.
     /// </summary>
-    public static OrderTotals Of(IEnumerable<OrderItem> items, Discount cart, bool taxFree)
+    /// <param name="whole">What is over a whole rupee is left out, as part of the discount: nobody has coins for it.</param>
+    public static OrderTotals Of(IEnumerable<OrderItem> items, Discount cart, bool taxFree, bool whole = false)
     {
         var live = items.Where(i => i.Counts).ToList();
         var sums = live.Select(i => WithoutTax(i.Total, i.TaxRate, taxFree)).ToList();
         var sum = sums.Sum();
         var cartOff = cart.On(sum);
+        if (whole) cartOff += (sum - cartOff) % 100;
         var lines = new List<LineAmounts>();
         long shared = 0, tax = 0, before = 0;
         for (var n = 0; n < live.Count; n++)
@@ -177,6 +179,8 @@ public class Order
 {
     public long Id { get; set; }
     public string Number { get; set; } = "";
+    /// <summary>Who it is for while it is on hold: "Blue car", "Aunt of Bilal".</summary>
+    public string Note { get; set; } = "";
     public List<OrderItem> Items { get; } = [];
     public Discount Discount { get; set; }
     public Customer? Customer { get; set; }
@@ -188,7 +192,9 @@ public class Order
     /// <summary>The cashier said this customer is at least so old, so it is asked once for each sale.</summary>
     public int AgeChecked { get; set; }
 
-    public OrderTotals Totals => OrderTotals.Of(Items, Discount, TaxFree || Customer?.TaxExempt == true);
+    public OrderTotals Totals => OrderTotals.Of(Items, Discount, TaxFree || Customer?.TaxExempt == true, Whole);
+    /// <summary>The shop leaves out what is over a whole rupee.</summary>
+    public bool Whole { get; set; }
     public int NewItems => Items.Count(i => i.State == ItemState.New);
     public bool HasItems => Items.Any(i => i.Counts);
     public int LastRound => Items.Where(i => i.State != ItemState.New).Select(i => i.Round).DefaultIfEmpty(0).Max();
@@ -198,14 +204,14 @@ public class Order
     public OrderItem Add(Product p, long qty, bool rowPerItem, DateTime now, ProductPack? pack = null)
     {
         NotLocked();
-        if (qty <= 0) throw new ShopException("The quantity must be more than zero.");
+        Sane(qty);
         if (pack != null && qty % Money.One != 0) throw new ShopException($"A {pack.Label} is sold in whole numbers only.");
         var item = Make(p, pack, qty, NextRound, now);
         if (!rowPerItem)
         {
             var same = Items.LastOrDefault(i => i.State == ItemState.New && i.ProductId == p.Id
                 && i.Unit == item.Unit && i.Contains == item.Contains && i.BasePrice == item.BasePrice && !i.PriceTyped && i.Comment == "" && !i.Discount.IsSet);
-            if (same != null) { same.Qty += qty; return same; }
+            if (same != null) { Sane(same.Qty + qty); same.Qty += qty; return same; }
         }
         Items.Add(item);
         return item;
@@ -231,11 +237,18 @@ public class Order
         return next;
     }
 
+    /// <summary>A barcode that lands in the quantity box must never become a quantity.</summary>
+    static void Sane(long qty)
+    {
+        if (qty <= 0) throw new ShopException("The quantity must be more than zero.");
+        if (qty >= 100_000 * Money.One) throw new ShopException("This quantity is too large. Was a barcode typed into it?");
+    }
+
     public void SetQty(OrderItem item, long qty)
     {
         NotLocked();
         if (item.State != ItemState.New) throw new ShopException("This item is already saved. Delete it or add another one.");
-        if (qty <= 0) throw new ShopException("The quantity must be more than zero.");
+        Sane(qty);
         if (!item.AllowFraction && qty % Money.One != 0)
             throw new ShopException($"{item.Name} is sold in whole numbers only.");
         item.Qty = qty;
@@ -248,6 +261,20 @@ public class Order
         if (price < 0) throw new ShopException("The price cannot be below zero.");
         item.Price = price;
         item.PriceTyped = true;
+    }
+
+    /// <summary>The product was changed while it is on this sale: new items take its new name and price, unless a price was typed.</summary>
+    public void Follow(Product p)
+    {
+        foreach (var i in Items.Where(i => i.State == ItemState.New && i.ProductId == p.Id && !i.PriceTyped).ToList())
+        {
+            var pack = p.Packs.FirstOrDefault(k => k.Label == i.Unit && k.Contains == i.Contains);
+            if (i.IsPack && pack == null) continue;
+            var next = Make(p, pack, i.Qty, i.Round, i.Time);
+            (next.Comment, next.Discount) = (i.Comment, i.Discount);
+            if (!next.AllowFraction && next.Qty % Money.One != 0) continue;
+            Items[Items.IndexOf(i)] = next;
+        }
     }
 
     public void RepeatRound(DateTime now)

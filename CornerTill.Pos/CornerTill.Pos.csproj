@@ -19,6 +19,7 @@
   <ItemGroup>
     <ProjectReference Include="..\CornerTill.Core\CornerTill.Core.csproj" />
     <Resource Include="Assets\app.ico" />
+    <EmbeddedResource Include="..\docs\guide\*.md" LogicalName="guide/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup><InternalsVisibleTo Include="Shots" /></ItemGroup>

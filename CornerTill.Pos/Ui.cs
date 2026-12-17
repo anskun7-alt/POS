@@ -16,7 +16,7 @@ static class Glyph
         Full = "\uE740", Power = "\uE7E8", Card = "\uE8C7", History = "\uE81C", Doc = "\uE8A5", Print = "\uE749", Down = "\uE74B", Box = "\uE7B8",
         Bag = "\uE7BF", Dine = "\uED56", Folder = "\uEC50", NewFolder = "\uE8F4", Chart = "\uE9D9", Ok = "\uE73E", People = "\uE716", Calendar = "\uE787",
         Scan = "\uE8FE", Font = "\uE8D2", Hash = "\uE8EF", Star = "\uE734", Refresh = "\uE72C", Clock = "\uE823", Cash = "cash", Shop = "\uE719",
-        Copy = "\uE8C8", Minus = "\uE738", Percent = "\uE94C", Out = "\uF3B1", Cancelled = "\uE733", Back2 = "\uE750", Save = "\uE74E", Chat = "\uE8BD", Sun = "\uE706", Moon = "\uE708";
+        Copy = "\uE8C8", Minus = "\uE738", Percent = "\uE94C", Star2 = "\uE735", Up = "\uE74A", Layout = "\uE8A9", Help = "\uE897", Phone = "\uE717", Out = "\uF3B1", Cancelled = "\uE733", Back2 = "\uE750", Save = "\uE74E", Chat = "\uE8BD", Sun = "\uE706", Moon = "\uE708";
 }
 
 /// <summary>Small helpers so every screen is built from the same parts.</summary>
@@ -99,18 +99,29 @@ static class Ui
     {
         var b = new Button { Content = content is string s ? T(s, 14) : content, ToolTip = tip };
         if (style != null) b.Style = (Style)Application.Current.Resources[style];
-        b.Click += (_, _) => Try(click);
+        b.Click += (_, _) => { if (InPlace.Open?.Close(true) != false) Try(click); }; // a figure that is still being typed counts first
         return b;
     }
 
     /// <summary>Switches between the dark and the light look. It names the look that one touch gives.</summary>
-    public static Button ThemeButton()
+    public static Button ThemeButton(bool tall = false)
     {
         Button b = null!;
-        FrameworkElement Face() => App.IsLight ? Label(Glyph.Moon, "Dark", 14, 17) : Label(Glyph.Sun, "Light", 14, 17);
+        FrameworkElement Face() => (tall, App.IsLight) switch
+        {
+            (true, var light) => Stacked(light ? Glyph.Moon : Glyph.Sun, light ? "Dark" : "Light"), (_, true) => Label(Glyph.Moon, "Dark", 14, 17), _ => Label(Glyph.Sun, "Light", 14, 17),
+        };
         b = B(Face(), () => { App.SwitchTheme(); b.Content = Face(); }, "Flat", "Switch between the dark and the light look");
         b.Focusable = false; // the scan box keeps the typing cursor
         return b;
+    }
+
+    /// <summary>The symbol above its name, for a narrow place.</summary>
+    public static FrameworkElement Stacked(string glyph, string text)
+    {
+        var name = T(text, 12);
+        name.HorizontalAlignment = HorizontalAlignment.Center;
+        return Col(Icon(glyph, 18).Margin(0, 0, 0, 5), name);
     }
 
     /// <summary>The tall button with the symbol above its name.</summary>
@@ -196,11 +207,16 @@ static class Ui
         return Main.Ask(title, t, () => { }, ok, danger);
     }
 
-    /// <summary>The number pad in a dialog. null = cancelled.</summary>
-    public static async Task<string?> Number(string title, string start, string note = "", bool secret = false)
+    /// <summary>
+    /// Asks for one number. null = cancelled. The keyboard is enough; the number pad opens only when somebody wants it.
+    /// </summary>
+    /// <param name="ready">Numbers to choose with one touch. Beside them come − and +, and the up and down keys work too.</param>
+    /// <param name="live">What the typed number means, for example "3 × 80.00 = 240.00".</param>
+    public static async Task<string?> Number(string title, string start, string note = "", bool secret = false, string[]? ready = null, Func<string, string>? live = null)
     {
         var box = Box(start);
-        box.FontSize = 30; box.FontWeight = FontWeights.Bold; box.TextAlignment = TextAlignment.Right; box.Height = 56;
+        box.FontSize = 32; box.FontWeight = FontWeights.Bold; box.Height = 64;
+        box.TextAlignment = TextAlignment.Right; // also says: no barcodes in here
         FrameworkElement shown = box;
         if (secret)
         {
@@ -210,9 +226,33 @@ static class Ui
             box.Opacity = 0;
             shown = Grid("", "", Panel(dots), box);
         }
-        var body = Col(shown, new NumPad(() => box, () => Main.Press()).Margin(0, 10, -5, 0));
-        if (note != "") body.Children.Insert(0, T(note, 14, false, "FgDim", true).Margin(0, 0, 0, 8));
-        body.Width = 265;
+        var body = Col();
+        body.Width = 336;
+        if (note != "") body.Children.Add(T(note, 15, false, "FgDim", true).Margin(0, 0, 0, 12));
+        if (ready != null)
+        {
+            void Put(string text) { box.Text = text; box.Focus(); box.SelectAll(); }
+            void Step(int by) { var q = (Money.TryParseQty(box.Text, out var v) ? v : 0) + by * Money.One; if (q > 0) Put(Q(q).Replace(",", "")); }
+            Button Side(string glyph, int by) { var b = B(Icon(glyph, 16), () => Step(by), null, by > 0 ? "One more (up key)" : "One less (down key)"); b.Width = 64; b.Height = 64; b.Focusable = false; return b; }
+            box.PreviewKeyDown += (_, e) => { if (e.Key is System.Windows.Input.Key.Up or System.Windows.Input.Key.Down) { Step(e.Key == System.Windows.Input.Key.Up ? 1 : -1); e.Handled = true; } };
+            box.TextAlignment = TextAlignment.Right;
+            shown = Grid("", "auto,*,auto", Side(Glyph.Minus, -1), box.Margin(8, 0, 8, 0).At(0, 1), Side(Glyph.Add, 1).At(0, 2));
+            body.Children.Add(shown);
+            var chips = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4, Margin = new(0, 10, -6, 0) };
+            foreach (var r in ready) { var b = B(T(r, 16), () => Put(r)); b.Height = 42; b.Margin = new(0, 0, 6, 6); b.Focusable = false; chips.Children.Add(b); }
+            body.Children.Add(chips);
+        }
+        else body.Children.Add(shown);
+        if (live != null)
+        {
+            var says = T("", 17, true, "Success");
+            says.HorizontalAlignment = HorizontalAlignment.Right;
+            void Say() => says.Text = live(box.Text);
+            box.TextChanged += (_, _) => Say();
+            Say();
+            body.Children.Add(says.Margin(0, 8, 0, 0));
+        }
+        body.Children.Add(new NumPad(() => box, () => Main.Press(), 72).Margin(0, 12, 0, 0));
         var ok = await Main.Ask(title, body, () => { }, "OK", focus: box);
         return ok ? box.Text : null;
     }
@@ -220,13 +260,32 @@ static class Ui
     public static long Amount(string text) => Money.TryParse(text, out var v) ? v : throw new ShopException("Enter a valid amount.");
 }
 
-/// <summary>Number pad: digits, minus, point, and delete / clear / enter down the side.</summary>
-class NumPad : Grid
+/// <summary>
+/// Number pad for a touch screen, or for the day the keyboard is broken: digits, minus, point, and delete / clear / enter down
+/// the side. It stays closed behind a small button, and each person's choice is remembered.
+/// </summary>
+class NumPad : StackPanel
 {
     public NumPad(Func<TextBox> box, Action enter, double key = 60)
     {
-        for (var i = 0; i < 4; i++) { RowDefinitions.Add(new() { Height = new(key) }); ColumnDefinitions.Add(new() { Width = new(key + (i == 3 ? 12 : 6)) }); }
         HorizontalAlignment = HorizontalAlignment.Left;
+        var keys = new Keys(box, enter, key);
+        Button flip = null!;
+        bool Open() => Ui.Shop.Mine("pad.show") == "1";
+        void Show() { keys.Visibility = Open() ? Visibility.Visible : Visibility.Collapsed; flip.Content = Ui.Label(Glyph.Keyboard, Open() ? "Hide the number pad" : "Number pad", 13, 15); }
+        flip = Ui.B("", () => { Ui.Shop.SetMine("pad.show", Open() ? "0" : "1"); Show(); box().Focus(); }, "Flat", "For a touch screen, or when the keyboard does not work");
+        flip.Focusable = false; flip.Height = 34; flip.HorizontalAlignment = HorizontalAlignment.Left; flip.Padding = new(6, 0, 10, 0);
+        Show();
+        Children.Add(flip);
+        Children.Add(keys.Margin(0, 6, -5, 0));
+    }
+}
+
+class Keys : Grid
+{
+    public Keys(Func<TextBox> box, Action enter, double key)
+    {
+        for (var i = 0; i < 4; i++) { RowDefinitions.Add(new() { Height = new(key - 12) }); ColumnDefinitions.Add(new() { Width = new(key + (i == 3 ? 12 : 6)) }); }
         for (var n = 1; n <= 9; n++) Digit(n.ToString(), (n - 1) / 3, (n - 1) % 3);
         Digit("-", 3, 0); Digit("0", 3, 1); Digit(".", 3, 2);
         Children.Add(Ui.B(Ui.Icon(Glyph.Back2, 18), () =>

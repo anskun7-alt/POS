@@ -28,6 +28,7 @@ static class Program
         var s = new Shop(":memory:", () => clock);
         s.SignIn(s.Users().First(u => u.IsManager), "");
         Demo(s, now, t => clock = t);
+        s.SetMine("tour.done", "1");
         clock = now;
 
         // Styles only: no window, and never the shop's real data file.
@@ -140,10 +141,45 @@ static class Program
         Extras(s, now);
         Buying(s, now);
         _m.Show(new LoginPage()); Shot("34_login");
-        s.Set("layout.sale", "visual"); _m.ToSale(); Shot("35_visual");
-        App.ApplyTheme("light"); _m.ClearValue(Control.BackgroundProperty); _m.ClearValue(Control.ForegroundProperty); _m.Res(Control.BackgroundProperty, "Bg").Res(Control.ForegroundProperty, "Fg"); s.Set("layout.sale", "standard"); _m.ToSale(); Shot("36_light");
+        s.Layout = "visual"; _m.ToSale(); Shot("35_visual");
+        App.ApplyTheme("light"); _m.ClearValue(Control.BackgroundProperty); _m.ClearValue(Control.ForegroundProperty); _m.Res(Control.BackgroundProperty, "Bg").Res(Control.ForegroundProperty, "Fg"); s.Layout = "easy"; _m.ToSale(); Shot("36_light"); Fresh(s, now);
         Console.WriteLine("done");
         return 0;
+    }
+
+    /// <summary>Own buttons, layouts, number pad, people on hold, dashboard, help and the tour; every one in both looks.</summary>
+    static Task BillFirst() { var b = new BillFormatChoice { Width = 520 }; return Ui.Main.Ask("Receipt numbers", b, () => { }, "Use this", cancelText: null); }
+
+    static void Fresh(Shop s, DateTime now)
+    {
+        foreach (var look in new[] { "dark", "light" })
+        {
+            s.Set("theme", look); App.ApplyTheme(look); Follow(); Ui.Order = s.NewOrder();
+            string N(string x) => $"a_{x}_{look}";
+            var goods = s.Products().Where(p => p.UseDefaultQuantity && p.MinAge == 0).ToList();
+            Ui.Order.Add(goods[0], 2000, false, now); Ui.Order.Add(goods[3], 1000, false, now); _m.ToSale(); Shot(N("sale"));
+            _m.Sale!.PressForShots("++-"); Console.WriteLine("after ++- : " + string.Join(", ", Ui.Order.Items.Select(i => Ui.Q(i.Qty) + " " + i.Name)));
+            _m.Sale!.OnScan(goods[5].Barcodes.FirstOrDefault() ?? goods[5].Code); Pump(); Console.WriteLine("after a scan: " + string.Join(", ", Ui.Order.Items.Select(i => Ui.Q(i.Qty) + " " + i.Name)));
+            _m.Sale!.TypeForShots("12", System.Windows.Input.Key.None); Shot(N("type_quantity")); _m.Sale.OnKey(System.Windows.Input.Key.Enter); Pump(); Console.WriteLine("typed in the list: " + string.Join(", ", Ui.Order.Items.Select(i => Ui.Q(i.Qty) + " " + i.Name)));
+            _m.Sale!.TypeForShots("7", System.Windows.Input.Key.Escape); _m.Sale!.TypeForShots("1", System.Windows.Input.Key.Enter); Console.WriteLine("Esc, then 1: " + string.Join(", ", Ui.Order.Items.Select(i => Ui.Q(i.Qty) + " " + i.Name)));
+            s.SetBillFormat(BillFormat.Standard); var chosen = new SettingsPage("Receipt & printer"); _m.Show(chosen); Shot(N("settings_receipt")); _m.Show(new SettingsPage("Data & backup")); Shot(N("settings_backup")); Ask(s.BillFormatChosen ? BillFirst() : Task.CompletedTask, N("bill_format")); _m.ToSale();
+            Ask(QuickButtons.Edit(s.Products()), N("quick")); Ask(LayoutChoice.Ask(), N("layout"));
+            s.SetMine("pad.show", "0"); Ask(_m.Sale!.QuantityForShots(), N("quantity"));
+            s.SetMine("pad.show", "1"); Ask(_m.Sale!.QuantityForShots(), N("quantity_pad")); s.SetMine("pad.show", "0");
+            Ask(Ui.Number("PIN for Hamza", "", secret: true), N("pin"));
+            Ask(Dialogs.HoldName(Ui.Order), N("hold"));
+            if (look == "dark") { var o = s.NewOrder(); o.Add(goods[1], 3000, false, now); o.Add(goods[4], 1000, false, now); s.SetNote(o, "Man with the blue car"); s.SaveOrder(o); }
+            _m.Show(new OpenSalesPage()); Shot(N("on_hold"));
+            _m.ToSale(); _m.Show(new PaymentPage()); Shot(N("payment")); _m.ToSale();
+            foreach (var k in Enum.GetValues<PeriodKind>()) { var d = new ManagementPage("Dashboard"); _m.Show(d); Pump(); All<DashboardView>(_m).First().Go(Period.Of(k, now)); Shot(N("dashboard_" + k.ToString().ToLower())); }
+            Scroll(); Shot(N("dashboard_end"));
+            foreach (var g in new[] { "1-first-day", "3-keys", "4-scanner" }) { _m.Show(new HelpPage(g)); Shot(N("help_" + g)); }
+            var test = ScannerTest.Open(); Pump(); Shot(N("scanner_test")); _m.ScanTook = 86; _m.Scan(goods[5].Barcodes.FirstOrDefault() ?? goods[5].Code); Ask(test, N("scanner_test_done"));
+            _m.OpenMenu(); Shot(N("menu")); _m.CloseMenu();
+            _m.ToSale(); var tour = Tour.Run(true); Pump();
+            for (var i = 1; _m.Tour is { } t; i++) { Shot(N($"tour_{i:00}")); t.Go(1); Pump(); if (i > 30) throw new Exception("The tour does not end."); }
+            GC.KeepAlive(tour);
+        }
     }
 
     /// <summary>Offers, deals, points, price lists, tables and the customer's screen.</summary>
@@ -189,8 +225,8 @@ static class Program
         _m.Show(new ManagementPage("Products")); Pump(); var g = All<DataGrid>(_m).First(); g.SelectedItems.Clear(); g.SelectedItems.Add(g.Items[0]); g.SelectedItems.Add(g.Items[3]);
         All<Button>(_m).First(b => All<TextBlock>(b).Any(x => x.Text == "Join two")).RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); Shot("75_join"); while (_m.HasDialog) _m.OnKey(Key.Escape);
         foreach (var t in new[] { "Cashiers", "Stock", "Drawer & screens", "Loyalty points" }) { _m.Show(new SettingsPage(t)); Shot("76_settings_" + t.Split(' ')[0].ToLower()); }
-        s.SetService(ServiceType.DineIn, false); s.Set("layout.easy", false);
-        Ui.Order = s.NewOrder(); Ui.Order.Add(P(0), 2000, false, now); _m.ToSale(); Shot("77_sale_all_buttons"); s.Set("layout.easy", true);
+        s.SetService(ServiceType.DineIn, false); s.Layout = "standard";
+        Ui.Order = s.NewOrder(); Ui.Order.Add(P(0), 2000, false, now); _m.ToSale(); Shot("77_sale_all_buttons"); s.Layout = "easy";
         var asked = _m.Sale!.AddForShots(s.Products().First(p => p.MinAge > 0)); Ask(asked, "78_age");
     }
 

@@ -31,6 +31,7 @@ static class Counter
     public static async Task<SaleDocument> Sell(Order o, IReadOnlyList<PaymentPart> parts, long tendered = 0, ICollection<int>? rounds = null)
     {
         var fresh = Fresh(o);
+        Safeguard.Stop();
         var d = S.Checkout(o, parts, tendered, rounds);
         if (parts.Any(p => p.Type.ChangeAllowed && p.Amount > 0)) Drawer();
         Kitchen(d.OrderNumber, o, fresh);
@@ -142,7 +143,9 @@ static class Counter
         Look();
         var body = Ui.Col(box, show.Margin(4, 18, 4, 0));
         body.Width = 560;
-        return await Ui.Main.Ask("Price check", body, () => { if (found == null) throw new ShopException("Scan or type a product first."); }, "Add to sale", focus: box, cancelText: "Close") ? found : null;
+        var asked = Ui.Main.Ask("Price check", body, () => { if (found == null) throw new ShopException("Scan or type a product first."); }, "Add to sale", focus: box, cancelText: "Close");
+        Ui.Main.TakeScans(code => { box.Text = code; box.SelectAll(); });
+        return await asked ? found : null;
     }
 
     public static string Contents(Product deal) => string.Join(" + ", deal.Parts.Select(x => (x.Qty == Money.One ? "" : Ui.Q(x.Qty) + " ") + x.Name));
@@ -177,7 +180,15 @@ static class Counter
         var body = Ui.Col(box, list);
         body.Width = 560;
         Product? chosen = null;
-        return await Ui.Main.Ask(title, body, () => chosen = (list.SelectedItem as ListBoxItem)?.Tag as Product ?? throw new ShopException("No product matches."), "Select", focus: box) ? chosen : null;
+        var asked = Ui.Main.Ask(title, body, () => chosen = (list.SelectedItem as ListBoxItem)?.Tag as Product ?? throw new ShopException("No product matches."), "Select", focus: box);
+        Ui.Main.TakeScans(code =>
+        {
+            if (ScanCode.Find(all, code) is not var (p, _)) { box.Text = code; box.SelectAll(); throw new ShopException("No product has this barcode."); }
+            box.Text = p.Name;
+            list.SelectedItem = list.Items.OfType<ListBoxItem>().FirstOrDefault(i => (i.Tag as Product)?.Id == p.Id);
+            Ui.Main.Press();
+        });
+        return await asked ? chosen : null;
     }
 
     // ------------------------------------------------------------------ tables

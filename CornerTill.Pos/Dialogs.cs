@@ -35,6 +35,23 @@ static class Dialogs
         return true;
     }
 
+    /// <summary>Who a sale on hold is for. Nothing typed is fine.</summary>
+    public static async Task<bool> HoldName(Order o)
+    {
+        var box = Ui.Box(o.Note, "For example: man with the blue car");
+        box.Height = 44; box.FontSize = 16;
+        var who = Ui.T(o.Customer is { } c ? $"Customer: {c.Name} {c.Phone}" : "", 14, false, "FgDim").Margin(0, 10, 0, 0);
+        var pick = Side(Ui.Label(Glyph.Person, o.Customer == null ? "Choose a customer" : "Another customer", 14), () => Ui.Go(async () =>
+        {
+            if (await PickPerson("Who is it for?", false) is not { } picked) return;
+            SetCustomer(o, picked);
+            who.Text = $"Customer: {picked.Name} {picked.Phone}";
+        }));
+        var body = Ui.Col(Ui.T("The sale waits under On hold while you serve the next customer. Give it a name to find it again, or just press Enter.", 15, false, "FgDim", true).Margin(0, 0, 0, 14), box, who);
+        body.Width = 500;
+        return await Ui.Main.Ask(o.Id == 0 ? "Put this sale on hold" : "Who is this sale for?", body, () => S.SetNote(o, box.Text), o.Id == 0 ? "Hold" : "Save", focus: box, extra: o.Id == 0 ? [pick] : []);
+    }
+
     static WrapPanel Choices(IEnumerable<string> texts, Action<string> pick)
     {
         var list = new WrapPanel { Margin = new(0, 10, 0, 0) };
@@ -144,7 +161,14 @@ static class Dialogs
         }));
         var body = Ui.Col(search, list);
         body.Width = 620;
-        if (!await Ui.Main.Ask(title, body, () => { if (list.SelectedItem == null) throw new ShopException("Nobody found. Add a new one."); }, "Select", focus: search, extra: add)) return null;
+        var asked = Ui.Main.Ask(title, body, () => { if (list.SelectedItem == null) throw new ShopException("Nobody found. Add a new one."); }, "Select", focus: search, extra: add);
+        Ui.Main.TakeScans(code =>
+        {
+            if (S.CustomerByCard(code) is not { } member || (supplier ? !member.IsSupplier : !member.IsCustomer)) throw new ShopException("Nobody has this card.");
+            made = member;
+            Ui.Main.Finish();
+        });
+        if (!await asked) return null;
         return made ?? (Customer)((ListBoxItem)list.SelectedItem).Tag;
     }
 
@@ -208,7 +232,7 @@ static class Dialogs
         if (d.Change > 0) sums.Children.Insert(0, Ui.Col(Ui.T("Give back", 16), Ui.T(Ui.M(d.Change), 50, true, "Success")).Margin(0, 0, 0, 10));
         if (S.PointsOf(d) is { } p) sums.Children.Add(Ui.T($"+{p.Earned} points" + (p.Used > 0 ? $", {p.Used} used" : "") + $", {p.Left} left", 14, true, "Success").Margin(0, 8, 0, 0));
         if (!d.IsPaid) sums.Children.Add(Sum("On credit", d.Owed, 28, "Danger").Margin(0, 8, 0, 0));
-        await Bill("Sale completed", d, sums);
+        await Bill("Sale completed", d, sums, true);
     }
 
     static Grid Sum(string a, long v, double size, string? colour = null)
@@ -232,7 +256,7 @@ static class Dialogs
     }
 
     /// <summary>The paper, with everything that can be done with it.</summary>
-    public static async Task Bill(string title, SaleDocument d, StackPanel? sums = null)
+    public static async Task Bill(string title, SaleDocument d, StackPanel? sums = null, bool next = false)
     {
         sums ??= d.IsRefund ? GivenBack(d) : Ui.Col(Sum("Total", d.Total, 26));
         sums.Children.Add(Ui.T($"{d.Number}  ·  {d.Payments}", 13, false, "FgDim", true).Margin(0, 12, 0, 16));
@@ -248,7 +272,10 @@ static class Dialogs
         if (S.ReceiptCopies(d).Count > 1) sums.Children.Add(Ui.T(Shop.NeedsSignature(d) ? "One copy for the customer. The customer signs the other one and the shop keeps it." : "One copy for the customer, one for the shop.", 13, false, "FgDim", true).Margin(0, 6, 0, 0));
         sums.Width = 300;
         var paper = new ScrollViewer { Content = Receipt.Sale(d), MaxHeight = 470, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new(0, 0, 30, 0), Focusable = false };
-        await Ui.Main.Ask(title, Ui.Grid("", "auto,auto", paper, sums.At(0, 1)), () => Share.Print(d), Share.PrintText(d), cancelText: "Close");
+        var asked = Ui.Main.Ask(title, Ui.Grid("", "auto,auto", paper, sums.At(0, 1)), () => Share.Print(d), Share.PrintText(d), cancelText: next ? "Next customer" : "Close");
+        // The next customer's first product is scanned while the last receipt is still on the screen.
+        if (next) Ui.Main.TakeScans(code => { Ui.Main.Finish(false); Ui.Main.Scan(code); });
+        await asked;
     }
 
     // ------------------------------------------------------------------ refund
@@ -292,7 +319,15 @@ static class Dialogs
         var body = Ui.Col(box, Ui.Grid("", cols, H("Receipt", 0), H("Customer and products", 1).Margin(10, 0, 0, 0), H("Total", 2, true), H("State", 3, true)).Margin(12, 12, 24, 6), list);
         body.Width = 820;
         SaleDocument? d = null;
-        return await Ui.Main.Ask("Refund: find the receipt", body, () => d = (list.SelectedItem as ListBoxItem)?.Tag as SaleDocument ?? throw new ShopException("Choose a bill first."), "Open this bill", focus: box) ? d : null;
+        var asked = Ui.Main.Ask("Refund: find the receipt", body, () => d = (list.SelectedItem as ListBoxItem)?.Tag as SaleDocument ?? throw new ShopException("Choose a bill first."), "Open this bill", focus: box);
+        Ui.Main.TakeScans(code =>
+        {
+            // The receipt itself opens at once. A product shows the bills it is on.
+            if (S.SaleByReceiptCode(code) is { } bill) { d = bill; Ui.Main.Finish(); return; }
+            box.Text = ScanCode.Find(S.Products(), code) is var (p, _) ? p.Name : code;
+            box.SelectAll();
+        });
+        return await asked ? d : null;
     }
 
     static readonly string[] ReturnReasons = ["Expired", "Spoiled", "Damaged", "Wrong item", "Customer changed mind"];

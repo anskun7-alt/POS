@@ -290,5 +290,16 @@ public sealed class Db : IDisposable
         CREATE INDEX supplier_payment_doc ON supplier_payment(doc_id);
         CREATE INDEX stock_doc_supplier ON stock_doc(supplier_id);
         """,
+        // Who a sale on hold is for, in the cashier's own words.
+        """
+        ALTER TABLE pos_order ADD COLUMN note TEXT NOT NULL DEFAULT '';
+        """,
+        // Receipt numbers in the shop's own pattern: what a bill counts with, and its place there. Earlier numbers all end in six digits.
+        """
+        ALTER TABLE document ADD COLUMN bill_key TEXT NOT NULL DEFAULT '';
+        ALTER TABLE document ADD COLUMN bill_count INTEGER NOT NULL DEFAULT 0;
+        UPDATE document SET bill_key = substr(number, 1, length(number) - length(printf('%06d', seq))) || '*', bill_count = seq;
+        CREATE INDEX document_bill ON document(bill_key, bill_count);
+        """,
     ];
 }

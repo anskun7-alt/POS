@@ -182,9 +182,18 @@ public sealed partial class Shop
 
     public int OpenOrderCount => (int)_db.Scalar("SELECT COUNT(*) FROM pos_order");
 
-    /// <summary>The products on the sale screen's own buttons: the ones the owner chose, or else what was sold most in the last 30 days.</summary>
+    /// <summary>The cashier's own buttons, in the cashier's own order. Nothing = back to what the shop chose, or to what sells most.</summary>
+    public void SetQuick(IEnumerable<long> products, bool everybody = false)
+    {
+        var text = string.Join(",", products.Distinct());
+        if (everybody) SetForAll("quick.list", text); else SetMine("quick.list", text);
+    }
+
+    /// <summary>The products on the sale screen's own buttons: the cashier's own, or the ones the owner chose, or else what was sold most in the last 30 days.</summary>
     public (bool Chosen, List<Product> List) QuickProducts(List<Product> all, int most)
     {
+        var mine = Mine("quick.list").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => all.FirstOrDefault(p => p.Id.ToString() == x)).OfType<Product>().ToList();
+        if (mine.Count > 0) return (true, mine);
         if (all.Where(p => p.Favourite).ToList() is { Count: > 0 } own) return (true, own);
         var ids = _db.Query("SELECT i.product_id AS p FROM document_item i JOIN document d ON d.id = i.document_id WHERE d.is_refund = 0 AND i.product_id IS NOT NULL AND d.created_at >= $1 " +
             "GROUP BY i.product_id ORDER BY COUNT(*) DESC, i.product_id LIMIT $2", r => r.Long("p"), Now.Date.AddDays(-30), most);

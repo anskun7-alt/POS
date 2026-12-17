@@ -47,7 +47,7 @@ public sealed partial class Shop : IDisposable
 
     static readonly Dictionary<string, string> Defaults = new()
     {
-        ["device.register"] = "1", ["stock.prevent"] = "0", ["stock.updateCost"] = "1", ["layout.sale"] = "standard", ["layout.rightWidth"] = "430", ["sound"] = "1",
+        ["device.register"] = "1", ["bill.format"] = BillFormat.Standard, ["backup.auto"] = "1", ["total.whole"] = "0", ["pad.show"] = "0", ["hold.ask"] = "1", ["stock.prevent"] = "0", ["stock.updateCost"] = "1", ["layout.sale"] = "standard", ["layout.rightWidth"] = "430", ["sound"] = "1",
         ["shop.name"] = "My shop", ["shop.currency"] = "Rs",
         ["service.takeaway"] = "1", ["service.dinein"] = "0",
         ["order.defaultQty"] = "1", ["order.rowPerItem"] = "0", ["order.resetOnClose"] = "1",
@@ -72,6 +72,31 @@ public sealed partial class Shop : IDisposable
     }
 
     public void Set(string key, bool value) => Set(key, value ? "1" : "0");
+
+    // Some things are a person's own taste: the layout, the quick buttons, the number pad. Until somebody chooses, the shop's own setting counts.
+
+    string Own(string key) => $"{key}.u{CurrentUser.Id}";
+    public string Mine(string key) => _settings.TryGetValue(Own(key), out var v) ? v : Setting(key);
+    public void SetMine(string key, string value) => Set(Own(key), value);
+
+    /// <summary>The manager decides for everybody: each person's own choice is forgotten.</summary>
+    public void SetForAll(string key, string value) => _db.InTransaction(() =>
+    {
+        foreach (var k in _settings.Keys.Where(k => k.StartsWith(key + ".u") && k[(key.Length + 2)..].All(char.IsAsciiDigit)).ToList())
+        {
+            _db.Run("DELETE FROM setting WHERE key = $1", k);
+            _settings.Remove(k);
+        }
+        Set(key, value);
+        return 0;
+    });
+
+    /// <summary>easy = few big buttons, standard = every button, visual = product tiles.</summary>
+    public string Layout
+    {
+        get => Mine("layout") is { Length: > 0 } l ? l : Setting("layout.sale") == "visual" ? "visual" : Flag("layout.easy") ? "easy" : "standard";
+        set => SetMine("layout", value);
+    }
 
     public ServiceRule Service => new(Flag("service.takeaway"), Flag("service.dinein"));
 
@@ -289,8 +314,8 @@ public sealed partial class Shop : IDisposable
 
     public List<Product> Products(bool enabledOnly = false) => ReadProducts("p.deleted = 0 AND (p.enabled = 1 OR $1 = 0)", enabledOnly);
 
-    public Product? ProductByBarcode(string code) =>
-        ReadProducts("p.deleted = 0 AND p.enabled = 1 AND p.id = (SELECT product_id FROM barcode WHERE value = $1)", code.Trim()).FirstOrDefault();
+    public Product? ProductByBarcode(string code) => ScanCode.Ways(code).Select(w =>
+        ReadProducts("p.deleted = 0 AND p.enabled = 1 AND p.id = (SELECT product_id FROM barcode WHERE value = $1 COLLATE NOCASE)", w).FirstOrDefault()).FirstOrDefault(p => p != null);
 
     List<Product> ReadProducts(string where, params object?[] args)
     {

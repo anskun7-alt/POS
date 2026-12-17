@@ -67,32 +67,6 @@ class HistoryPage : Page
     }
 }
 
-/// <summary>Saved sales that are not paid yet.</summary>
-class OpenSalesPage : Page
-{
-    public OpenSalesPage()
-    {
-        var orders = Ui.Shop.OpenOrders();
-        var many = Ui.Shop.ManyRegisters;
-        var list = new WrapPanel { Margin = new(10) };
-        foreach (var o in orders)
-        {
-            var top = Ui.Grid("", "*,auto", Ui.T(o.Number, 22, true), Ui.Icon(o.Locked ? Glyph.Lock : Glyph.Doc, 15, o.Locked ? "Success" : "FgDim").At(0, 1));
-            var who = Ui.T(o.CustomerName == "" ? "No customer" : o.CustomerName, 14, false, o.CustomerName == "" ? "FgDim" : null);
-            var b = Ui.B(Ui.Col(top, who.Margin(0, 4, 0, 0), Ui.T($"{o.Items} items · {(many ? o.RegisterName : o.UserName)} · {o.CreatedAt:dd-MM HH:mm}", 12, false, "FgDim").Margin(0, 4, 0, 10), Ui.T(Ui.M(o.Total), 20, true, "Accent")), () => Ui.Go(async () =>
-            {
-                if (o.Id != Ui.Order.Id && !await Dialogs.LeaveSale()) return;
-                if (o.Id != Ui.Order.Id || Ui.Order.NewItems == 0) Ui.Order = Ui.Shop.LoadOrder(o.Id);
-                Ui.Main.ToSale();
-            }));
-            b.Width = 250; b.Height = 140; b.Padding = new(14); b.Margin = new(5); b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            list.Children.Add(b);
-        }
-        Content = Ui.Grid("auto,*", "", Head($"View open sales ({orders.Count})", Ui.Main.ToSale),
-            (orders.Count == 0 ? Lists.Empty("No open sales. A sale saved with F9 waits here until it is paid.") : new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }).At(1));
-    }
-}
-
 /// <summary>Sales on credit, and the money coming in for them.</summary>
 class CreditPage : Page
 {
@@ -224,12 +198,14 @@ class SettingsPage : Page
         var theme = Choice("theme", ("dark", "Dark"), ("light", "Light"));
         theme.SelectionChanged += (_, _) => { App.ApplyTheme(S.Setting("theme")); Ui.Main.Show(new SettingsPage()); };
         static string[] Range(int a, int b) => Enumerable.Range(a, b - a + 1).Select(n => n.ToString()).ToArray();
+        var layout = new ComboBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left, ItemsSource = LayoutChoice.All.Select(x => x.Name).ToList(), SelectedIndex = Array.FindIndex(LayoutChoice.All, x => x.Key == S.Layout) };
+        layout.SelectionChanged += (_, _) => { S.SetForAll("layout", LayoutChoice.All[layout.SelectedIndex].Key); Ui.Main.Toast("Every cashier now starts with this screen"); };
         var till = Ui.Pick(S.Registers(true), r => r.IsThis);
         till.SelectionChanged += (_, _) => { if (!Ui.Try(() => S.UseRegister((Register)till.SelectedItem))) Ui.Main.Show(new SettingsPage()); };
         return Ui.Col(H("Register"), Ui.Field("This computer is", till), Ui.T("New registers are added under Management › Registers.", 13, false, "FgDim").Margin(0, 6, 0, 0), H("Look"), Ui.Field("Colour scheme", theme),
-            Ui.Field("Sale screen layout", Choice("layout.sale", ("standard", "Standard: scan and list"), ("visual", "Visual: product buttons"))), Flag("Simple screen for the cashier: big buttons, the rest under More (Standard layout)", "layout.easy"),
-            H("Product buttons (Visual layout)"), Ui.Row(Ui.Field("Columns", Choice("grid.columns", Range(3, 8).Select(x => (x, x)).ToArray())).Margin(0, 0, 20, 0), Ui.Field("Rows", Choice("grid.rows", Range(3, 8).Select(x => (x, x)).ToArray()))),
-            H("Buttons on the top bar (Visual layout)"), Flag("Search", "bar.search"), Flag("Customer", "bar.customer"), Flag("Discount", "bar.discount"), Flag("Price", "bar.price"), Flag("Comment", "bar.comment"), Flag("Transfer", "bar.transfer"), Flag("New sale", "bar.new"), Flag("Refund", "bar.refund"));
+            Ui.Field("Sale screen for everybody (each cashier can change their own with the Layout button)", layout), Flag("Ask who it is for when a sale is put on hold", "hold.ask"),
+            H("Size of the product tiles (Product tiles layout)"), Ui.Row(Ui.Field("Columns", Choice("grid.columns", Range(3, 8).Select(x => (x, x)).ToArray())).Margin(0, 0, 20, 0), Ui.Field("Rows", Choice("grid.rows", Range(3, 8).Select(x => (x, x)).ToArray()))),
+            H("Buttons on the top bar (Product tiles layout)"), Flag("Search", "bar.search"), Flag("Customer", "bar.customer"), Flag("Discount", "bar.discount"), Flag("Price", "bar.price"), Flag("Comment", "bar.comment"), Flag("Transfer", "bar.transfer"), Flag("New sale", "bar.new"), Flag("Refund", "bar.refund"));
     }
 
     static FrameworkElement OrderPayment()
@@ -239,7 +215,7 @@ class SettingsPage : Page
         return Ui.Col(H("Service"),
             Ui.Switch("Takeaway", S.Service.TakeawayOn, on => S.SetService(ServiceType.Takeaway, on)), Ui.Switch("Dine in", S.Service.DineInOn, on => S.SetService(ServiceType.DineIn, on)),
             Ui.T("The choice is shown on the sale screen only when both are on.", 13, false, "FgDim"),
-            H("Order"), Ui.Field("Default quantity", qty), Flag("A separate row for each item added", "order.rowPerItem"), Flag("Sound when a barcode is scanned", "sound"), Flag("Order numbers start again when the day is closed", "order.resetOnClose"),
+            H("Order"), Ui.Field("Default quantity", qty), Flag("A separate row for each item added", "order.rowPerItem"), Flag("Sound when a barcode is scanned", "sound"), Flag("Order numbers start again when the day is closed", "order.resetOnClose"), Flag("Leave out the paisa: a total of 2,175.40 becomes 2,175", "total.whole"),
             H("Payment"), Flag("Show items on the payment screen", "payment.showItems"), Flag("Ask before a quick payment (F12)", "payment.quickConfirm"), Flag("Ask for the cash in the drawer before the first sale of the day", "cash.askStart"),
             H("Void"), Flag("Ask for a reason when a saved item is voided", "void.requireReason"), Flag("Keep a record of unsaved items that were removed", "void.trackNew"));
     }
@@ -313,7 +289,7 @@ class SettingsPage : Page
         var foot = Ui.Box(S.Setting("receipt.footer"), "", 420);
         foot.TextChanged += (_, _) => S.Set("receipt.footer", foot.Text);
         return Ui.Col(H("Printer"), Ui.Field("Receipt printer", printer), Ui.Field("Paper width", Choice("receipt.width", ("80", "80 mm"), ("58", "58 mm"))),
-            H("Receipt"), Flag("Show the receipt window after each sale", "receipt.ask"), Flag("Barcode at the foot of the receipt (scan it for a refund)", "receipt.barcode"),
+            H("Receipt numbers"), BillFormatChoice.Setting(), H("Receipt"), Flag("Show the receipt window after each sale", "receipt.ask"), Flag("Barcode at the foot of the receipt (scan it for a refund)", "receipt.barcode"),
             H("Second copy for the shop to keep"), Flag("For a refund (the customer signs it)", "receipt.shopCopy.refund"), Flag("For a sale on credit (the customer signs it)", "receipt.shopCopy.credit"), Flag("For every other sale", "receipt.shopCopy.sale"),
             H("Text"), Ui.Field("Last line of the receipt", foot),
             Ui.T("The shop's name, address and phone are under Management › My company.", 13, false, "FgDim").Margin(0, 10, 0, 0));
@@ -354,7 +330,23 @@ class SettingsPage : Page
         copy.HorizontalAlignment = HorizontalAlignment.Left; copy.Height = 44;
         var back = Ui.B(Ui.Label(Glyph.Refresh, "Bring back a backup", 14), () => Ui.Go(Restore));
         back.HorizontalAlignment = HorizontalAlignment.Left; back.Height = 44;
-        return Ui.Col(H("Backup"), Ui.T("Keep a copy on a USB stick or another computer. Everything is in this one file: products, sales, stock and customers.", 14, false, "FgDim", true).Margin(0, 0, 0, 10), copy,
+        var folder = Ui.T("", 14, true, null, true);
+        void Say() => folder.Text = $"{Safeguard.Folder}\nLast copy: {(Shop.LastDaily(Safeguard.Folder) is { } at ? at.ToString("dd-MM-yyyy HH:mm") : "none yet")}";
+        Say();
+        var pick = Ui.B(Ui.Label(Glyph.Folder, "Choose another folder", 14), () =>
+        {
+            var d = new OpenFolderDialog { Title = "Where the daily copies go" };
+            if (d.ShowDialog() != true) return;
+            var was = S.Setting("backup.folder");
+            S.Set("backup.folder", d.FolderName);
+            if (Safeguard.Copy(true) is { } no) { S.Set("backup.folder", was); throw new ShopException(no); }
+            Say();
+            Ui.Main.Toast("Copy made in " + d.FolderName);
+        });
+        pick.HorizontalAlignment = HorizontalAlignment.Left; pick.Height = 40;
+        return Ui.Col(H("A copy every day"), Flag("Save a copy of everything each day, by itself (the newest 30 are kept)", "backup.auto"), folder.Margin(0, 6, 0, 8),
+            Ui.T("Best is a USB stick that stays in, or a OneDrive folder. A copy on the same disk does not help when the disk breaks.", 13, false, "FgDim", true).Margin(0, 0, 0, 8), pick,
+            H("Backup by hand"), Ui.T("Keep a copy on a USB stick or another computer. Everything is in this one file: products, sales, stock and customers.", 14, false, "FgDim", true).Margin(0, 0, 0, 10), copy,
             H("Bring back a backup"), Ui.T("When this computer is new, or the data was damaged. Everything goes back to the day of the backup. What is here now is saved in a file of its own first.", 14, false, "FgDim", true).Margin(0, 0, 0, 10), back,
             H("Where the data is"), Ui.T(Path.GetDirectoryName(App.DataFile) ?? "", 14, false, "FgDim", true));
     }

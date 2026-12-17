@@ -78,6 +78,14 @@ static partial class Forms
             Named();
         }
 
+        /// <summary>The scan belongs to the pack whose barcode box is being filled in.</summary>
+        public bool Scanned(string code)
+        {
+            if (_rows.FirstOrDefault(r => r.Code.IsKeyboardFocused).Code is not { } box) return false;
+            box.Text = code;
+            return true;
+        }
+
         public List<ProductPack> Read() => _rows.Select(r => new ProductPack
         {
             UnitId = (r.Kind.SelectedItem as Unit)?.Id ?? 0, UnitName = (r.Kind.SelectedItem as Unit)?.Name ?? "",
@@ -105,7 +113,7 @@ static partial class Forms
         var on = Ui.Switch("Active (can be sold)", p.Enabled);
         var defQty = Ui.Switch("Default quantity (off = ask for the quantity each time)", p.UseDefaultQuantity);
         var service = Ui.Switch("Service (not using stock)", p.IsService);
-        var quick = Ui.Switch("Button on the sale screen (quick button)", p.Favourite);
+        var quick = Ui.Switch("Quick button for every cashier who has not chosen their own", p.Favourite);
         var age = Ui.Box(p.MinAge == 0 ? "" : p.MinAge.ToString(), "Anybody", 120);
         var parts = new PartRows(p);
         var about = Ui.Box(p.Description);
@@ -169,7 +177,7 @@ static partial class Forms
         var more = Ui.Col(Ui.Field("Only for customers of this age or older (the cashier is asked to check)", age), Ui.Field("Ready-made comments for this product", comments), Ui.Field("Colour of its button", colour));
         var body = Tabs(590, 470, ("Details", left), ("Price & tax", tax), ("Packs", packs), ("Deal", parts), ("Stock", stock), ("More", more));
 
-        return await Ui.Main.Ask(isNew ? "New product" : "Edit product", body, () =>
+        var asked = Ui.Main.Ask(isNew ? "New product" : "Edit product", body, () =>
         {
             var q = opening.Text.Trim() == "" ? 0 : Money.TryParseQty(opening.Text, out var v) && v >= 0 ? v : throw new ShopException("Enter a valid opening stock.");
             p.Name = name.Text; p.Code = code.Text;
@@ -199,6 +207,17 @@ static partial class Forms
             S.SaveProduct(p);
             if (q > 0 && !p.IsService) S.SaveStock(StockKind.InventoryCount, [new() { Product = p, Qty = q, Cost = p.Cost }], note: "Opening stock");
         }, "Save", focus: name);
+        // Wherever the cursor is, a scan is this product's barcode and not its name.
+        Ui.Main.TakeScans(raw =>
+        {
+            var scanned = ScanCode.ToKeep(raw);
+            if (packs.Scanned(scanned)) return;
+            if (ScanCode.Find(S.Products(), raw) is var (other, _) && other.Id != p.Id) throw new ShopException($"{other.Name} already has this barcode.");
+            if (bars.Text.Split('\n').Any(x => x.Trim() == scanned)) return;
+            bars.Text = (bars.Text.Trim() + "\n" + scanned).Trim();
+            Ui.Main.Toast("Barcode added: " + scanned);
+        });
+        return await asked;
     }
 
     static FrameworkElement Tabs(double width, double height, params (string Name, FrameworkElement Body)[] tabs)
@@ -294,7 +313,7 @@ static partial class Forms
     {
         var name = Ui.Box(r.Name, "For example Front counter", 420);
         var on = Ui.Switch("Active", r.Enabled);
-        var body = Ui.Col(Ui.Field("Name", name), Ui.T(r.Id == 0 ? "The register gets the next number. It is part of every bill number, so two tills never give the same one." : $"Register number {r.Id}. Its bills start with FB{r.Id}-.", 13, false, "FgDim", true).Margin(0, 8, 0, 6), on);
+        var body = Ui.Col(Ui.Field("Name", name), Ui.T(r.Id == 0 ? "The register gets the next number. Two tills never give the same receipt number." : $"Register number {r.Id}. It can be part of the receipt number: Settings, Receipt & printer.", 13, false, "FgDim", true).Margin(0, 8, 0, 6), on);
         body.MaxWidth = 420;
         return await Ui.Main.Ask(r.Id == 0 ? "New register" : "Edit register", body, () =>
         {
