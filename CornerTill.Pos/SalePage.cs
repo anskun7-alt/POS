@@ -27,6 +27,8 @@ partial class SalePage : Page
     readonly Grid _top = new(), _under = new() { Margin = new(0, 5, 0, 0) };
     readonly UniformGrid _tiles = new();
     readonly Grid _none = new() { IsHitTestVisible = false };
+    /// <summary>A strip over the list while the sale on the screen is locked.</summary>
+    readonly ContentControl _lockBar = new() { Focusable = false };
     readonly TextBlock _pageText = Ui.T("", 16);
     readonly TextBox _search = new() { FontSize = 16, BorderThickness = new(0), Height = 49, Padding = new(12, 5, 6, 5) };
     long? _group;
@@ -77,14 +79,14 @@ partial class SalePage : Page
         var headLine = new Border { Child = heads, BorderThickness = new(0, 0, 0, 2) }.Res(Border.BorderBrushProperty, "Accent").Res(Border.BackgroundProperty, "BgDark");
         _items.BorderThickness = new(0);
         _items.FontSize = 15;
-        var list = Ui.Panel(Ui.Grid("auto,*", "", headLine.At(), _items.At(1), _none.At(1)), "BgDark");
+        var list = Ui.Panel(Ui.Grid("auto,auto,*", "", headLine.At(), _lockBar.At(1), _items.At(2), _none.At(2)), "BgDark");
         list.BorderThickness = new(1, 0, 1, 1);
         _totals.HorizontalAlignment = HorizontalAlignment.Right;
         _totals.MinWidth = 340;
         var sums = Ui.Panel(_totals, "Bg");
         sums.BorderThickness = new(1, 0, 1, 1);
 
-        var split = new GridSplitter { Width = 6, HorizontalAlignment = HorizontalAlignment.Stretch, Background = System.Windows.Media.Brushes.Transparent, Focusable = false };
+        var split = Ui.Splitter();
         var work = Ui.Grid("*,auto", $"*,auto,{(Narrow ? 366 : Math.Clamp(S.Number("layout.rightWidth"), 380, 800))}", list.At(), sums.At(1), split.At(0, 1, 2), _side.Margin(0, 5, 0, 0).At(0, 2, 2));
         work.ColumnDefinitions[2].MinWidth = 366;
         work.ColumnDefinitions[2].MaxWidth = 800;
@@ -151,15 +153,17 @@ partial class SalePage : Page
         }
 
         var first = Four();
-        first.Children.Add(K("Del", Glyph.X, "Delete", () => Ui.Go(Delete), item is { Counts: true } && free));
+        first.Children.Add(K("Del", Glyph.X, "Remove", () => Ui.Go(Delete), item is { Counts: true } && free));
         first.Children.Add(K("F3", null, "Search", () => { _search.Focus(); _search.SelectAll(); }));
         first.Children.Add(K("F4", null, _nextQty > 0 ? $"Quantity ({Ui.Q(_nextQty)})" : "Quantity", () => Ui.Go(Quantity), free));
         first.Children.Add(K("F8", null, "New sale", () => Ui.Go(NewSale)));
 
+        // One touch closes the sale with that type; F10 Payment is for paid amounts, change and two ways.
         var pays = new StackPanel();
+        pays.Children.Add(Ui.T("Quick pay: one touch closes the sale", 13, false, "FgDim").Margin(2, 0, 0, 5));
         foreach (var t in S.PaymentTypes(true))
         {
-            var b = Ui.B(Ui.Grid("", "50,*,auto", Ui.T(t.Shortcut, 12, true, "FgDim"), Ui.T(t.Name, 16).At(0, 1), Ui.Icon(t.ChangeAllowed ? Glyph.Cash : t.MarkAsPaid ? Glyph.Card : Glyph.People, 16, "FgDim").At(0, 2)), () => Ui.Go(() => QuickPay(t)));
+            var b = Ui.B(Ui.Grid("", "50,*,auto", Ui.T(t.Shortcut, 12, true, "FgDim"), Ui.T(t.Name, 16).At(0, 1), Ui.Icon(PaymentPage.TypeIcon(t), 16, "FgDim").At(0, 2)), () => Ui.Go(() => QuickPay(t)));
             b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             b.Height = 50; b.Margin = new(0, 0, 0, 5); b.IsEnabled = O.HasItems; b.Focusable = false;
             pays.Children.Add(b);
@@ -175,7 +179,7 @@ partial class SalePage : Page
 
         var third = Ui.Grid("", "*,*,2*");
         third.Margin = new(0, 5, -5, 5);
-        var save = F("F9", "Save sale", Save, O.NewItems > 0, O.NewItems);
+        var save = F("F9", "Hold", Save, O.NewItems > 0, O.NewItems);
         var sb = save as Button ?? (Button)((Grid)save).Children[0];
         sb.MinWidth = 0; sb.Height = 72; sb.Margin = new(0, 0, 5, 0); sb.Padding = new(3);
         third.Children.Add(save);
@@ -189,10 +193,12 @@ partial class SalePage : Page
         third.Children.Add(pay.At(0, 2));
 
         var last = Four();
-        last.Children.Add(K(null, O.Locked ? Glyph.Unlock : Glyph.Lock, O.Locked ? "Unlock" : "Lock", () => { S.SetLocked(O, !O.Locked); Refresh(); }, O.HasItems));
-        last.Children.Add(K("F7", null, "Transfer", () => Ui.Go(Transfer), O.HasItems && free));
-        last.Children.Add(K(null, Glyph.Trash, "Void order", () => Ui.Go(VoidOrder), (O.Items.Count > 0 || O.Id != 0) && free, "RedButton"));
-        last.Children.Add(K(null, Glyph.Menu, "Menu", Ui.Main.OpenMenu));
+        // Menu is at the top right, as on the other screens, so the last place is for the sales that wait.
+        var waiting = S.OpenOrderCount;
+        last.Children.Add(K(null, O.Locked ? Glyph.Unlock : Glyph.Lock, O.Locked ? "Unlock" : "Lock", () => Ui.Go(ToggleLock), O.HasItems));
+        last.Children.Add(K("F7", Glyph.Transfer, "Move items", () => Ui.Go(Transfer), O.HasItems && free));
+        last.Children.Add(K("F5", Glyph.Doc, waiting > 0 ? $"On hold ({waiting})" : "On hold", () => Ui.Main.Show(new OpenSalesPage()), waiting > 0));
+        last.Children.Add(K(null, Glyph.Trash, "Cancel sale", () => Ui.Go(VoidOrder), (O.Items.Count > 0 || O.Id != 0) && free, "RedButton"));
 
         var bottom = Ui.Col(second, third, last);
         if (Where() is { } where) bottom.Children.Insert(0, where);
@@ -253,7 +259,7 @@ partial class SalePage : Page
     {
         _tiles.Columns = Math.Clamp(S.Number("grid.columns"), 2, 10);
         _tiles.Rows = Math.Clamp(S.Number("grid.rows"), 2, 10);
-        var left = Ui.Panel(Ui.Grid("auto,*,auto,auto", "", _top.At(), _items.At(1), _totals.At(2), _under.At(3)), "Bg", pad: 5);
+        var left = Ui.Panel(Ui.Grid("auto,auto,*,auto,auto", "", _top.At(), _lockBar.At(1), _items.At(2), _totals.At(3), _under.At(4)), "Bg", pad: 5);
         left.BorderThickness = new(1);
 
         // ---- products, right
@@ -269,7 +275,7 @@ partial class SalePage : Page
         var right = Ui.Grid("51,*,auto", "", searchRow.At(), Ui.Panel(Ui.Grid("", "", _tiles, _none), "BgDark", pad: 2).At(1), nav.At(2));
 
         // ---- frame
-        var split = new GridSplitter { Width = 6, HorizontalAlignment = HorizontalAlignment.Stretch, Background = System.Windows.Media.Brushes.Transparent, Focusable = false };
+        var split = Ui.Splitter();
         var work = Ui.Grid("", $"{Math.Clamp(S.Number("layout.orderWidth"), 300, 800)},auto,*", left.At(), split.At(0, 1), right.At(0, 2));
         work.ColumnDefinitions[0].MinWidth = 300;
         work.ColumnDefinitions[0].MaxWidth = 800;
@@ -317,9 +323,8 @@ partial class SalePage : Page
         }
         var item = Selected;
         var free = !O.Locked;
-        Add("search", Glyph.Search, "Search", () => _search.Focus(), "F3");
         Add("customer", Glyph.Person, O.Customer?.Name ?? "Customer", () => Ui.Go(Customer));
-        Add("transfer", Glyph.Transfer, "Transfer", () => Ui.Go(Transfer), "F7", O.HasItems && free);
+        Add("transfer", Glyph.Transfer, "Move items", () => Ui.Go(Transfer), "F7", O.HasItems && free);
         Add("discount", Glyph.Tag, "Discount", () => Ui.Go(Discount), "F2", O.HasItems && free);
         Add("price", Glyph.Edit, "Price", () => Ui.Go(Price), null, item is { Counts: true } && free);
         Add("comment", Glyph.Comment, "Comment", () => Ui.Go(Comment), null, item is { State: ItemState.New } && free);
@@ -332,7 +337,7 @@ partial class SalePage : Page
         if (S.Service.DineInOn && S.Tables(true).Count > 0) Add("", Glyph.Dine, "Tables", () => Ui.Go(Table));
         Add("", Glyph.More, "More", () => Ui.Go(More), "Price check, cash in and out, and the rest");
         _bar.Children.Add(new Border { Width = 1, Height = 60, Margin = new(3, 0, 8, 5) }.Res(Border.BackgroundProperty, "Line"));
-        _bar.Children.Add(F("F9", "Save sale", Save, O.NewItems > 0, O.NewItems));
+        _bar.Children.Add(F("F9", "Hold", Save, O.NewItems > 0, O.NewItems));
         _bar.Children.Add(F("F10", "Payment", Pay, O.HasItems));
         if (S.QuickPayment is { } quick) _bar.Children.Add(F("F12", quick.Name, () => Ui.Go(QuickPay), O.HasItems));
     }
@@ -434,6 +439,7 @@ partial class SalePage : Page
             empty.HorizontalAlignment = HorizontalAlignment.Center;
             _items.Items.Add(new ListBoxItem { Content = empty, IsHitTestVisible = false, Height = 260, VerticalContentAlignment = VerticalAlignment.Center, BorderThickness = new(0) });
         }
+        _lockBar.Content = O.Locked ? LockStrip() : null;
         _totals.Content = Totals(O.Totals);
         if (!_standard) { Top(); Under(); }
         RefreshButtons();
@@ -544,10 +550,10 @@ partial class SalePage : Page
             _top.Children.Add(b.At(0, col));
             return b;
         }
-        var del = Put(Ui.Label(Glyph.X, "Delete", 14, 13), () => Ui.Go(Delete), 0, "Del");
+        var del = Put(Ui.Label(Glyph.X, "Remove", 14, 13), () => Ui.Go(Delete), 0, "Del");
         del.Res(BorderBrushProperty, "Red");
         Put(Ui.T(_nextQty > 0 ? $"Quantity ({Ui.Q(_nextQty)})" : "Quantity"), () => Ui.Go(Quantity), 1, "F4");
-        Put(Ui.T(O.Number == "" ? "---" : O.Number, 16, true), () => Ui.Go(OrderNumber), 2, "Order number");
+        Put(O.Number == "" ? Ui.Label(Glyph.Rename, "Sale name", 14, 13) : Ui.T(O.Number, 16, true), () => Ui.Go(OrderNumber), 2, "A name or number for this sale");
     }
 
     void Under()
@@ -563,9 +569,10 @@ partial class SalePage : Page
             b.MinWidth = 0; b.Height = 54; b.Margin = new(col == 0 ? 0 : 5, 0, 0, 0); b.Padding = new(2); b.IsEnabled = on; b.Focusable = false;
             _under.Children.Add(b.At(0, col));
         }
-        Put(Glyph.Trash, "Void order", () => Ui.Go(VoidOrder), 0, (O.Items.Count > 0 || O.Id != 0) && !O.Locked, "RedButton");
-        Put(O.Locked ? Glyph.Unlock : Glyph.Lock, O.Locked ? "Unlock" : "Lock", () => { S.SetLocked(O, !O.Locked); Refresh(); }, 1, O.HasItems);
-        Put(Glyph.Repeat, "Repeat round", () => { O.RepeatRound(S.Now); Refresh(O.Items[^1]); }, 2, O.LastRound > 0 && !O.Locked);
+        // Cancel sale sits far from Remove (top left), so the two are not mixed up.
+        Put(O.Locked ? Glyph.Unlock : Glyph.Lock, O.Locked ? "Unlock" : "Lock", () => Ui.Go(ToggleLock), 0, O.HasItems);
+        Put(Glyph.Repeat, "Repeat round", () => { O.RepeatRound(S.Now); Refresh(O.Items[^1]); }, 1, O.LastRound > 0 && !O.Locked);
+        Put(Glyph.Trash, "Cancel sale", () => Ui.Go(VoidOrder), 2, (O.Items.Count > 0 || O.Id != 0) && !O.Locked, "RedButton");
     }
 
     // ---------------------------------------------------------------- products
@@ -722,6 +729,39 @@ partial class SalePage : Page
         if (next == null) return;
         _nextQty = QtyOf(next, true, "");
         ShowNextQty();
+    }
+
+    /// <summary>Says plainly that this sale is locked, with the way out.</summary>
+    FrameworkElement LockStrip()
+    {
+        var open = Ui.B(Ui.Label(Glyph.Unlock, "Unlock (manager)", 14), () => Ui.Go(ToggleLock));
+        open.Height = 36; open.Focusable = false;
+        var newSale = Ui.B(Ui.Label(Glyph.Add, "New sale (F8)", 14), () => Ui.Go(NewSale));
+        newSale.Height = 36; newSale.Focusable = false; newSale.Margin = new(0, 0, 8, 0);
+        var text = Ui.Col(Ui.T("This sale is locked", 15, true), Ui.T("Nothing can be added or changed. It waits under On hold; the till is free for other sales.", 13, false, null, true));
+        var strip = Ui.Panel(Ui.Grid("", "auto,*,auto,auto", Ui.Icon(Glyph.Lock, 22, "Warn").Margin(4, 0, 14, 0), text.At(0, 1), newSale.At(0, 2), open.At(0, 3)), "Bg", pad: 10);
+        strip.BorderThickness = new(5, 0, 0, 1);
+        return strip.Res(Border.BorderBrushProperty, "Warn");
+    }
+
+    /// <summary>
+    /// Lock: the sale is saved, locked, and put aside under On hold, so the till goes on with the next customer. Only a
+    /// manager (or a manager's PIN) unlocks it again.
+    /// </summary>
+    async Task ToggleLock()
+    {
+        if (O.Locked)
+        {
+            if (!await Counter.Manager("Unlock this sale")) return;
+            S.SetLocked(O, false);
+            Refresh();
+            Ui.Main.Toast("The sale is unlocked");
+            return;
+        }
+        S.SetLocked(O, true);
+        var name = O.Note != "" ? O.Note : O.Customer?.Name ?? (O.Number.All(char.IsAsciiDigit) ? $"Sale {O.Number}" : O.Number);
+        Ui.Main.NewSale();
+        Ui.Main.Toast($"{name} is locked and waits under On hold (F5). Only a manager can unlock it.");
     }
 
     void ShowNextQty() { if (_standard) Side(); else Top(); }

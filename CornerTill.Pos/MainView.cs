@@ -44,7 +44,7 @@ class MainView : UserControl
 
     /// <summary>How long the last scan took, in thousandths of a second.</summary>
     public int ScanTook { get; set; }
-    record Shown(FrameworkElement Root, TaskCompletionSource<bool> Done, Action Ok, IInputElement? Before) { public Action<string>? Scan { get; set; } public Action? Enter { get; set; } }
+    record Shown(FrameworkElement Root, TaskCompletionSource<bool> Done, Action Ok, IInputElement? Before, Button Accept) { public Action<string>? Scan { get; set; } public Action? Enter { get; set; } }
 
     public SalePage? Sale { get; private set; }
     public Page? Current => _page.Content as Page;
@@ -105,7 +105,7 @@ class MainView : UserControl
     {
         var done = new TaskCompletionSource<bool>();
         Shown shown = null!;
-        void Accept() { if (Ui.Try(ok)) Close(shown, true); }
+        void Accept() { if (shown.Accept.IsEnabled && Ui.Try(ok)) Close(shown, true); }
         // The key that does the same stands on the button, but only where it really does.
         var enter = focus is null or TextBox { AcceptsReturn: false };
         static object Face(string text, string key)
@@ -147,7 +147,7 @@ class MainView : UserControl
         root.Children.Add(new Border { Background = Brushes.Black, Opacity = 0.6 });
         root.Children.Add(card);
         KeyboardNavigation.SetTabNavigation(root, KeyboardNavigationMode.Cycle);
-        shown = new(root, done, Accept, Keyboard.FocusedElement);
+        shown = new(root, done, Accept, Keyboard.FocusedElement, accept);
         _open.Add(shown);
         _dialogs.Children.Add(root);
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () => { var f = focus ?? accept; f.Focus(); (f as TextBox)?.SelectAll(); });
@@ -165,6 +165,9 @@ class MainView : UserControl
         s.Before?.Focus();
         s.Done.TrySetResult(result);
     }
+
+    /// <summary>The main button of the dialog that was just opened, so it can stay off until there is something to do.</summary>
+    public Button? TopButton => _open.Count > 0 ? _open[^1].Accept : null;
 
     /// <summary>Same as pressing the dialog's main button.</summary>
     public void Press() { if (_open.Count > 0) _open[^1].Ok(); }
@@ -263,7 +266,7 @@ class MenuPanel : UserControl
         list.Children.Add(Item(Glyph.Doc, "Sales on hold  (F5)", () => m.Show(new OpenSalesPage())));
         list.Children.Add(Item(Glyph.Cash, "Cash In / Out", () => { m.CloseMenu(); Ui.Go(Dialogs.CashInOut); }));
         list.Children.Add(Item(Glyph.Search, "Price check", () => { m.ToSale(); Ui.Go(() => m.Sale!.PriceCheck()); }));
-        if (Ui.Shop.Flag("drawer.on")) list.Children.Add(Item(Glyph.Unlock, "Open drawer", () => { m.CloseMenu(); Ui.Go(Counter.OpenDrawer); }));
+        if (Ui.Shop.Flag("drawer.on")) list.Children.Add(Item(Glyph.Drawer, "Open drawer", () => { m.CloseMenu(); Ui.Go(Counter.OpenDrawer); }));
         list.Children.Add(Item(Glyph.People, "Credit payments", () => m.Show(new CreditPage())));
         list.Children.Add(Item(Glyph.Clock, "End of day", () => m.Show(new EndOfDayPage())));
         list.Children.Add(Ui.Grid("", "auto,*", Ui.T("User", 14, false, "FgDim").Margin(10, 5, 8, 5), Ui.Line().Margin(0, 0, 10, 0).At(0, 1)));
@@ -283,7 +286,9 @@ class MenuPanel : UserControl
         day.HorizontalAlignment = HorizontalAlignment.Center;
         var foot = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new(15) };
         foot.Children.Add(Foot(Glyph.Settings, "Settings", () => { if (!Ui.Shop.CurrentUser.IsManager) throw new ShopException("Only a manager can open the settings."); m.Show(new SettingsPage()); }));
-        foot.Children.Add(Foot(Glyph.Full, "Full screen", () => { m.CloseMenu(); (Window.GetWindow(m) as MainWindow)?.ToggleFullScreen(); }));
+        // Says what one touch does now: the window is read each time the menu opens.
+        var full = (Window.GetWindow(m) as MainWindow)?.IsFullScreen == true;
+        foot.Children.Add(Foot(full ? Glyph.Window : Glyph.Full, full ? "Exit full screen" : "Full screen", () => { m.CloseMenu(); (Window.GetWindow(m) as MainWindow)?.ToggleFullScreen(); }));
         foot.Children.Add(Foot(Glyph.Power, "Exit", () => Window.GetWindow(m)?.Close()));
         var head = Ui.Grid("", "*,auto", Ui.T(Ui.Shop.CurrentUser.Name, 17, wrap: true).Margin(12, 4, 0, 4), Ui.B(Ui.Icon(Glyph.X, 14), m.CloseMenu, "Flat", "Close").At(0, 1));
         head.MinHeight = 54;

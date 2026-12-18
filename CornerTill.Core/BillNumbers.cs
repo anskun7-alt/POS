@@ -22,8 +22,10 @@ public static partial class BillFormat
     /// <summary>The pattern put right (letters that are no date become capitals), or a ShopException that says what is wrong.</summary>
     public static string Check(string pattern)
     {
-        // "INV-ddmmyy" and "inv-DDMMYY" both mean what they look like.
-        var p = Regex.Replace(pattern.Trim(), "[A-Za-z]+", m => Regex.IsMatch(m.Value, "^(dd|mm|yyyy|yy)+$", RegexOptions.IgnoreCase) ? m.Value.ToLowerInvariant() : m.Value.ToUpperInvariant());
+        // "INV-ddmmyy", "inv-DDMMYY" and "INVDDMMYY" all mean what they look like.
+        var p = Regex.Replace(pattern.Trim(), "[A-Za-z]+", m => Letters(m.Value));
+        // "00001" is how people write the first number: a counter of five digits.
+        p = Regex.Replace(p, "(?<![0-9])0+1(?![0-9])", m => new string('0', m.Length));
         if (p == "") throw new ShopException("Choose how the receipt number looks.");
         var parts = Part().Matches(p).Select(m => m.Value).ToList();
         if (string.Concat(parts) != p) throw new ShopException("A receipt number can have dd, mm, yy, zeros, #, letters, digits and - / . only.");
@@ -37,6 +39,17 @@ public static partial class BillFormat
         if (month && !year) throw new ShopException("With the month (mm) the year (yy) is needed too, or the same numbers come again next year.");
         if (p.Length > 20) throw new ShopException("This is too long. Keep it under 20 letters and digits.");
         return p;
+    }
+
+    /// <summary>A run of letters: the date part (dd, mm, yy, yyyy in any case) in small letters, a name in front of it in capitals.</summary>
+    static string Letters(string run)
+    {
+        foreach (Match y in Regex.Matches(run, "y+", RegexOptions.IgnoreCase))
+            if (y.Length is 3 or > 4) throw new ShopException($"\"{y.Value}\" is not a year: write yy (26) or yyyy (2026).");
+        if (Regex.IsMatch(run, "^(dd|mm|yyyy|yy)+$", RegexOptions.IgnoreCase)) return run.ToLowerInvariant();
+        // "FBDDMMYYYY": a name glued to a whole date. A name on its own ("ADD", "MY") keeps its letters.
+        var m = Regex.Match(run, "^([A-Za-z]+?)((?:dd|mm|yyyy|yy){2,})$", RegexOptions.IgnoreCase);
+        return m.Success ? m.Groups[1].Value.ToUpperInvariant() + m.Groups[2].Value.ToLowerInvariant() : run.ToUpperInvariant();
     }
 
     public static string Number(string pattern, DateTime at, long register, long count) => Fill(pattern, at, register, z => count.ToString(new string('0', z)));

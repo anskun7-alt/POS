@@ -289,6 +289,6 @@ public class Order
 
     public void NotLocked()
     {
-        if (Locked) throw new ShopException("This sale is locked. Unlock it to make changes.");
+        if (Locked) throw new ShopException("This sale is locked. Press F8 for a new sale; only a manager can unlock this one.");
     }
 }

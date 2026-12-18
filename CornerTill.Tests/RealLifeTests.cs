@@ -47,6 +47,12 @@ public partial class ShopTests
         foreach (var wrong in new[] { "", "ddmmyy", "dd000", "ddmm000", "mm-000", "ddmmyy00", "000-000", "ddddmmyy000", "ddmmyy 000", "ddmmyy0000000000", "ABCDEFGHIJKLMNOP-ddmmyy-000" })
             Assert.Throws<ShopException>(() => _s.SetBillFormat(wrong));
         foreach (var ready in BillFormat.Ready) Assert.Equal(ready, BillFormat.Check(ready));
+        // Capitals, a name glued to the date, and the first number written out all mean what they look like.
+        Assert.Equal("FB-ddmmyyyy-00000", BillFormat.Check("FB-DDMMYYYY-00001"));
+        Assert.Equal("FB-17122026-00001", BillFormat.Number(BillFormat.Check("FB-DDMMYYYY-00001"), new(2026, 12, 17), 1, 1));
+        Assert.Equal("FBddmmyy000", BillFormat.Check("FbDdMmYy000"));
+        Assert.Equal("ADD-ddmmyy-000", BillFormat.Check("add-ddmmyy-000"));
+        Assert.Throws<ShopException>(() => BillFormat.Check("ddmmyyy-000"));
         _s.SignIn(Cashier, "");
         Assert.Throws<ShopException>(() => _s.SetBillFormat("ddmmyy000"));
         Assert.Equal("ddmmyy0000", _s.BillFormatNow);

@@ -25,6 +25,15 @@ static class Counter
         return true;
     }
 
+    /// <summary>A manager is signed in, or one types their PIN here. For what no cashier may ever do, such as unlocking a sale.</summary>
+    public static async Task<bool> Manager(string what)
+    {
+        if (S.CurrentUser.IsManager) return true;
+        if (await Ui.Number("Manager's PIN", "", $"{what}: a manager must allow it.", true) is not { } pin) return false;
+        Ui.Main.Toast($"Allowed by {S.ManagerByPin(pin).Name}");
+        return true;
+    }
+
     // ----------------------------------------------------------------- selling
 
     /// <summary>Takes the payment, then opens the drawer, prints for the kitchen and offers the receipt.</summary>

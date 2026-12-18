@@ -12,6 +12,7 @@ static class Dialogs
     {
         var b = Ui.Box(text);
         b.FontSize = 30; b.FontWeight = FontWeights.Bold; b.TextAlignment = TextAlignment.Right; b.Height = 56;
+        Ui.NoMinus(b);
         return b;
     }
 
@@ -129,7 +130,7 @@ static class Dialogs
             o.Discount = Core.Discount.None;
             Ui.Main.Finish();
         });
-        var body = Ui.Col(Ui.Row(onItem, onCart), Ui.Row(percent, fix).Margin(0, 6, 0, 6), box, left.Margin(0, 6, 0, 8), new NumPad(() => box, () => Ui.Main.Press()));
+        var body = Ui.Col(Ui.Row(onItem, onCart), Ui.Row(percent, fix).Margin(0, 6, 0, 6), box, left.Margin(0, 6, 0, 8), new NumPad(() => box, null));
         return await Ui.Main.Ask("Discount", body,
             () => { if (onItem.IsChecked == true) item!.Discount = Typed(); else o.Discount = Typed(); }, focus: box, extra: clear);
     }
@@ -376,26 +377,45 @@ static class Dialogs
         var pay = Ui.Pick(S.PaymentTypes(true).Where(p => p.MarkAsPaid && !p.IsPoints), t => t.ChangeAllowed, 200);
         if (pay.SelectedItem == null) pay.SelectedIndex = 0;
         var reason = Ui.Box("", "Why is it coming back?", 310);
-        // Follows the reason until somebody chooses it by hand.
-        var goes = new ComboBox { ItemsSource = new[] { "Back on the shelf" }.Concat(LossReason.OfReturns.Select(x => "Out of stock: " + x.ToLower())).ToList(), SelectedIndex = 0, Width = 215, HorizontalAlignment = HorizontalAlignment.Left };
-        var (byHand, setting) = (false, false);
-        goes.SelectionChanged += (_, _) => byHand |= !setting;
-        reason.TextChanged += (_, _) => { if (byHand) return; setting = true; goes.SelectedIndex = Array.IndexOf(LossReason.OfReturns, LossReason.OfReturn(reason.Text)) + 1; setting = false; };
+        // The reason decides where the products go: expired, spoiled and damaged goods never go back on the shelf. The choice
+        // is shown in words; Change opens it for the rare case the reason does not say it.
+        var goes = new ComboBox { ItemsSource = new[] { "Back on the shelf" }.Concat(LossReason.OfReturns.Select(x => "Out of stock: " + x.ToLower())).ToList(), SelectedIndex = 0, Width = 215, HorizontalAlignment = HorizontalAlignment.Left , Visibility = Visibility.Collapsed };
+        var goesText = Ui.T("", 14, true); goesText.TextWrapping = TextWrapping.Wrap; goesText.Width = 250;
+        var change = Ui.B(Ui.Label(Glyph.Edit, "Change where they go", 13), () => { }, "Flat");
+        change.Height = 30; change.Padding = new(8, 0, 8, 0); change.Margin = new(-8, 0, 0, 0); change.HorizontalAlignment = HorizontalAlignment.Left;
+        var byHand = false;
+        int Named() => Array.IndexOf(LossReason.OfReturns, LossReason.OfReturn(reason.Text)) + 1;
+        void Where()
+        {
+            if (!byHand) goes.SelectedIndex = Named();
+            var shelf = goes.SelectedIndex == 0;
+            goesText.Text = shelf ? "Back on the shelf, to sell again" : $"Stays out of stock: {LossReason.OfReturns[goes.SelectedIndex - 1].ToLower()} (a loss paper is made)";
+            goesText.Res(TextBlock.ForegroundProperty, shelf ? "Success" : "Warn");
+        }
+        // Only a person's own choice counts as "by hand", not the list filling itself when it is first drawn.
+        goes.SelectionChanged += (_, _) => { if (goes.IsDropDownOpen || goes.IsKeyboardFocusWithin) byHand = true; Where(); };
+        change.Click += (_, _) => { goes.Visibility = Visibility.Visible; change.Visibility = Visibility.Collapsed; goes.Focus(); goes.IsDropDownOpen = true; };
+        reason.TextChanged += (_, _) => Where();
+        Where();
         var sums = new StackPanel { Width = 290, Margin = new(24, 0, 0, 0) };
         var inside = S.PreviewDay().CashInDrawer;
+        var ready = false;
+        Button? refund = null;
         void Show()
         {
             RefundPlan p;
             try { p = S.PlanRefund(d.Id, Chosen()); }
-            catch (ShopException x) { sums.Children.Clear(); sums.Children.Add(Ui.T(x.Message, 15, false, "Danger", true)); return; }
+            catch (ShopException x) { sums.Children.Clear(); sums.Children.Add(Ui.T(x.Message, 15, false, "Danger", true)); ready = false; if (refund != null) refund.IsEnabled = false; return; }
             for (var n = 0; n < lines.Count; n++) gives[n].Text = p.Lines.FirstOrDefault(x => x.Line.Id == lines[n].Id) is { } x ? Ui.M(x.Total) : "-";
+            ready = p.Total > 0;
+            if (refund != null) refund.IsEnabled = ready;
             sums.Children.Clear();
             void Add(string a, long v, bool dim = true) => sums.Children.Add(Sum(a, v, dim ? 14 : 16).Margin(0, 0, 0, 6));
-            Add("Products", p.Sale.BeforeDiscount);
-            Add("Discount", -p.Sale.Discount);
+            // The same figure is said once: products and discount only when there was a discount, paid only when it differs.
+            if (p.Sale.Discount > 0) { Add("Products", p.Sale.BeforeDiscount); Add("Discount", -p.Sale.Discount); }
             if (p.Sale.Tax > 0) Add("Tax in it", p.Sale.Tax);
             Add("Bill total", p.Sale.Total, false);
-            Add("Customer paid", p.PaidIn, false);
+            if (p.PaidIn != p.Sale.Total) Add("Customer paid", p.PaidIn, false);
             if (p.Sale.Owed > 0) Add("Customer still owes", p.Sale.Owed, false);
             if (p.ReturnedBefore > 0) Add("Returned before", p.ReturnedBefore);
             sums.Children.Add(new Border { Height = 1, Margin = new(0, 6, 0, 12) }.Res(Border.BackgroundProperty, "Line"));
@@ -419,11 +439,20 @@ static class Dialogs
         var phone = d.CustomerId is { } c ? S.Customers().FirstOrDefault(x => x.Id == c)?.Phone ?? "" : "";
         var facts = new WrapPanel();
         foreach (var (a, b) in new[] { ("Receipt", d.Number), ("Bought on", d.CreatedAt.ToString("dd-MM-yyyy HH:mm")), ("Customer", phone == "" ? d.CustomerName : $"{d.CustomerName}, {phone}"), ("Paid by", d.Payments), ("Cashier", d.UserName) }) facts.Children.Add(Fact(a, b));
-        var left = Ui.Col(facts, table, Ui.Row(Ui.Field("Give back by", pay).Margin(0, 0, 20, 0), Ui.Field("Reason", reason).Margin(0, 0, 20, 0), Ui.Field("The products go", goes)).Margin(0, 6, 0, 0), Choices(ReturnReasons, t => reason.Text = t).Margin(0, 8, 0, 0));
+        var left = Ui.Col(facts, table, Ui.Row(Ui.Field("Give back by", pay).Margin(0, 0, 20, 0), Ui.Field("Reason", reason).Margin(0, 0, 20, 0), Ui.Field("The products go", Ui.Col(goesText, Ui.Row(change, goes.Margin(8, 0, 0, 0)).Margin(0, 4, 0, 0)))).Margin(0, 6, 0, 0), Choices(ReturnReasons, t => reason.Text = t).Margin(0, 8, 0, 0));
         left.Width = 800;
         var all = Side("Return everything", () => { for (var n = 0; n < lines.Count; n++) boxes[n].Text = Ui.Q(lines[n].Left); });
         SaleDocument? made = null;
-        if (!await Ui.Main.Ask("Refund", Ui.Grid("", "auto,auto", left, sums.At(0, 1)), () => made = S.Refund(d.Id, (PaymentType)pay.SelectedItem!, reason.Text, Chosen(), goes.SelectedIndex == 0 ? "" : LossReason.OfReturns[goes.SelectedIndex - 1]), "Refund", true, extra: all)) return false;
+        var asked = Ui.Main.Ask("Refund", Ui.Grid("", "auto,auto", left, sums.At(0, 1)), () =>
+        {
+            if (goes.SelectedIndex == 0 && Named() > 0)
+                throw new ShopException($"The reason says {LossReason.OfReturn(reason.Text).ToLower()}: these products cannot go back on the shelf. Change the reason, or choose where they go.");
+            made = S.Refund(d.Id, (PaymentType)pay.SelectedItem!, reason.Text, Chosen(), goes.SelectedIndex == 0 ? "" : LossReason.OfReturns[goes.SelectedIndex - 1]);
+        }, "Refund", true, extra: all);
+        // Nothing coming back yet: nothing to refund.
+        refund = Ui.Main.TopButton;
+        if (refund != null) refund.IsEnabled = ready;
+        if (!await asked) return false;
         if (S.CashGiven(made!.Id) > 0) Counter.Drawer();
         var lost = S.LossOfRefund(made.Id);
         Ui.Main.Toast(lost == null ? $"{made.Number} saved. The products are back in stock." : $"{made.Number} saved. The products stay out of stock: {lost.Loss.ToLower()} ({lost.Number}).");
@@ -455,7 +484,7 @@ static class Dialogs
         var take = One("Remove cash", "cash", false, 132, 15);
         var amount = BigBox("0");
         var why = Ui.Box("", "Reason for adding or removing");
-        var left = Ui.Col(Ui.Row(add, take), Ui.Field("Amount", amount), Ui.Field("Description", why), new NumPad(() => amount, () => Ui.Main.Press()).Margin(0, 10, 0, 0));
+        var left = Ui.Col(Ui.Row(add, take), Ui.Field("Amount", amount), Ui.Field("Description", why), new NumPad(() => amount, null).Margin(0, 10, 0, 0));
         left.Width = 270;
         // Everything that moved the cash, so a refund is seen leaving the register.
         var moves = S.CashNow();
@@ -463,7 +492,18 @@ static class Dialogs
         foreach (var m in Enumerable.Reverse(moves)) list.Add(m, m.At.ToString("dd-MM HH:mm"), m.KindText, m.Number, m.Reason != "" ? m.Reason : m.Customer, Ui.M(m.Amount), Ui.M(m.Left));
         FrameworkElement table = moves.Count == 0 ? Lists.Empty("No cash has moved since the last end of day") : Lists.View(list);
         table.Height = 380;
-        var now = Ui.Grid("", "*,auto", Ui.Col(Ui.T("In the register now", 13, false, "FgDim"), Ui.T(Ui.M(moves.Count == 0 ? 0 : moves[^1].Left), 26, true)), Side("Print", () => Printer.Print(list)).At(0, 1));
+        var inNow = moves.Count == 0 ? 0 : moves[^1].Left;
+        // The figure after this entry, while it is typed: "10,000.00 + 500.00 = 10,500.00".
+        var after = Ui.T("", 15, true);
+        void Sum()
+        {
+            if (!Money.TryParse(amount.Text, out var a)) a = 0;
+            var adding = add.IsChecked == true;
+            after.Text = a == 0 ? "" : $"{Ui.M(inNow)} {(adding ? "+" : "−")} {Ui.M(a)} = {Ui.M(inNow + (adding ? a : -a))}";
+            after.Res(TextBlock.ForegroundProperty, !adding && a > inNow ? "Danger" : "Accent");
+        }
+        amount.TextChanged += (_, _) => Sum(); add.Checked += (_, _) => Sum(); take.Checked += (_, _) => Sum();
+        var now = Ui.Grid("", "*,auto", Ui.Col(Ui.T("In the register now", 13, false, "FgDim"), Ui.T(Ui.M(inNow), 26, true), after), Side("Print", () => Printer.Print(list)).At(0, 1));
         var right = Ui.Col(now.Margin(0, 6, 0, 8), table);
         right.Width = 660; right.Margin = new(30, 0, 0, 0);
         if (await Ui.Main.Ask("Cash In / Out", Ui.Grid("", "auto,auto", left, right.At(0, 1)), () => S.AddCash(add.IsChecked == true, Ui.Amount(amount.Text), why.Text), "Save", focus: amount))

@@ -68,7 +68,7 @@ More languages, e-mail, several warehouses, fiscal printers, product pictures, A
 | ![Profit](docs/pictures/profit.png) | ![Offers](docs/pictures/offers.png) |
 
 ## Keys
-+ and − one more or less · 5 * five of the next product · Ctrl + 1 to 9 quick buttons · F1 help · F2 discount · F3 search · F4 quantity · F5 on hold · F6 price check · F7 transfer · F8 new sale · F9 hold · F10 pay · F11 drawer · F12 quick cash · Del remove · Esc back
++ and − one more or less · 5 * five of the next product · Ctrl + 1 to 9 quick buttons · F1 help · F2 discount · F3 search · F4 quantity · F5 on hold · F6 price check · F7 move items · F8 new sale · F9 hold · F10 pay · F11 drawer · F12 quick cash · Del remove · Esc back
 
 ## Guides
 [The whole guide](docs/CornerTill%20guide.pdf) · [Scanner](docs/Scanner%20guide.pdf) · [Keys](docs/Keys.pdf). The same texts are in the program (F1). `python tools/guides.py` makes the PDFs from `docs/guide`.

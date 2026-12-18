@@ -31,9 +31,11 @@ partial class SalePage
 
         var first = Four();
         first.Children.Add(Wide(Glyph.X, "Remove", () => Ui.Go(Delete), item is { Counts: true } && free, tip: "Del"));
-        first.Children.Add(Wide(Glyph.Hash, _nextQty > 0 ? $"Quantity {Ui.Q(_nextQty)}" : "Quantity", () => Ui.Go(Quantity), free, tip: "F4"));
+        // The quantity is changed on the line itself (− number +); tapping the number opens the quantity window.
         first.Children.Add(Wide(Glyph.Tag, "Discount", () => Ui.Go(Discount), O.HasItems && free, tip: "F2"));
         first.Children.Add(Wide(Glyph.Person, "Customer", () => Ui.Go(Customer), free));
+        // On the screen, far from Pay; it asks before anything is removed.
+        first.Children.Add(Wide(Glyph.Trash, "Cancel sale", () => Ui.Go(VoidOrder), (O.Items.Count > 0 || O.Id != 0) && free, "RedButton", "Remove everything from this sale"));
 
         _quick ??= S.QuickProducts(_products, 30);
         var (chosen, list) = _quick.Value;
@@ -50,12 +52,15 @@ partial class SalePage
             var face = Ui.Grid("*,20", "", name, price.At(1));
             if (n < 10)
             {
-                var digit = Ui.T(n.ToString(), 10.5);
-                (digit.Opacity, digit.HorizontalAlignment) = (0.65, HorizontalAlignment.Left);
+                var digit = Ui.T(n.ToString(), 13, true);
+                (digit.Opacity, digit.HorizontalAlignment, digit.VerticalAlignment) = (0.9, HorizontalAlignment.Left, VerticalAlignment.Center);
                 face.Children.Add(digit.At(1));
             }
             var b = Colour(Ui.B(face, () => Ui.Go(() => AddProduct(p)), "Tile", n < 10 ? $"Ctrl + {n}" : null), p.Color);
             b.Height = 68; b.MinWidth = 0; b.Margin = new(0, 0, 5, 5); b.Focusable = false; b.IsEnabled = free;
+            // The hint sits under the tile, clear of its edge.
+            ToolTipService.SetPlacement(b, PlacementMode.Bottom);
+            ToolTipService.SetVerticalOffset(b, 4);
             tiles.Children.Add(b);
         }
         FrameworkElement quick = list.Count > 0 ? new ScrollViewer { Content = tiles, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }
@@ -122,18 +127,20 @@ partial class SalePage
             tiles.Children.Add(x);
         }
         var name = item == null ? "Choose an item first" : item.Name;
-        Add(Glyph.Edit, "Change price", name, () => Ui.Go(Price), item is { Counts: true } && free);
-        Add(Glyph.Comment, "Comment", name, () => Ui.Go(Comment), item is { State: ItemState.New } && free);
+        // The tiles screen has Price, Comment and New sale on its top bar already; Menu is always at the top right.
+        if (_easy)
+        {
+            Add(Glyph.Edit, "Change price", name, () => Ui.Go(Price), item is { Counts: true } && free);
+            Add(Glyph.Comment, "Comment", name, () => Ui.Go(Comment), item is { State: ItemState.New } && free);
+        }
         Add(Glyph.Search, "Price check", "See a price without selling (F6)", () => Ui.Go(PriceCheck));
-        Add(Glyph.Add, "New sale", "Start with an empty list (F8)", () => Ui.Go(NewSale));
-        Add(Glyph.Hash, "Sale name", "A name or number for this sale", () => Ui.Go(OrderNumber));
+        if (_easy) Add(Glyph.Add, "New sale", "Start with an empty list (F8)", () => Ui.Go(NewSale));
+        if (_easy) Add(Glyph.Rename, "Sale name", "A name or number for this sale", () => Ui.Go(OrderNumber));
         Add(Glyph.Transfer, "Move items", "To another sale (F7)", () => Ui.Go(Transfer), O.HasItems && free);
-        Add(O.Locked ? Glyph.Unlock : Glyph.Lock, O.Locked ? "Unlock" : "Lock", "Nobody can change a locked sale", () => { S.SetLocked(O, !O.Locked); Refresh(); }, O.HasItems);
-        Add(Glyph.Trash, "Cancel sale", "Remove everything", () => Ui.Go(VoidOrder), (O.Items.Count > 0 || O.Id != 0) && free, "RedButton");
-        Add(Glyph.Transfer, "Cash in / out", "Money put in or taken out", () => Ui.Go(Dialogs.CashInOut));
-        if (S.Flag("drawer.on")) Add(Glyph.Unlock, "Open drawer", "Without a sale (F11)", () => Ui.Go(Counter.OpenDrawer));
+        Add(O.Locked ? Glyph.Unlock : Glyph.Lock, O.Locked ? "Unlock" : "Lock", O.Locked ? "A manager allows it" : "Put it aside; only a manager unlocks it", () => Ui.Go(ToggleLock), O.HasItems);
+        Add(Glyph.Cash, "Cash in / out", "Money put in or taken out", () => Ui.Go(Dialogs.CashInOut));
+        if (S.Flag("drawer.on")) Add(Glyph.Drawer, "Open drawer", "Without a sale (F11)", () => Ui.Go(Counter.OpenDrawer));
         Add(Glyph.Clock, "End of day", "Count and close the register", () => Ui.Main.Show(new EndOfDayPage()));
-        Add(Glyph.Menu, "Menu", "All screens", Ui.Main.OpenMenu);
         if (await Ui.Main.Ask("More", tiles, () => { }, "Close", cancelText: null)) chosen?.Invoke();
     }
 

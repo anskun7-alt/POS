@@ -55,7 +55,7 @@ static class SupplierMoney
         var way = new ComboBox { ItemsSource = Ways(), SelectedIndex = 0, MinWidth = 420, HorizontalAlignment = HorizontalAlignment.Stretch };
         var body = Ui.Col(Ui.T($"{(d.SupplierName == "" ? d.KindText : d.SupplierName)} · {d.Number}", 15, true),
             Ui.T($"{(back ? "They still have to give back" : "Left to pay")} {Ui.M(Math.Abs(d.Left))}", 14, false, "Danger").Margin(0, 2, 0, 6),
-            Ui.Field(back ? "How did the money come back?" : "How is it paid?", way), Ui.Field("Amount", amount), new NumPad(() => amount, () => Ui.Main.Press()).Margin(0, 10, 0, 0));
+            Ui.Field(back ? "How did the money come back?" : "How is it paid?", way), Ui.Field("Amount", amount), new NumPad(() => amount, null).Margin(0, 10, 0, 0));
         if (!await Ui.Main.Ask(back ? "Money from a supplier" : "Pay a supplier", body, () => S.PaySupplier(d.Id, ((Way)way.SelectedItem).Type, Ui.Amount(amount.Text)), "Save", focus: amount)) return false;
         if (((Way)way.SelectedItem).Type?.ChangeAllowed == true) Counter.Drawer();
         Ui.Main.Toast("Payment saved");

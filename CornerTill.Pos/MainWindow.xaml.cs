@@ -17,6 +17,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         Content = Ui.Main = new MainView();
         Ui.Main.Start();
+        Hover.Watch(this);
         PreviewKeyDown += Keys;
         PreviewTextInput += (_, e) => { _scanner.Text(e.Text); _quiet.Stop(); _quiet.Start(); Ui.Main.OnText(e); };
         // A scanner that sends no Enter after the code.
@@ -53,6 +54,9 @@ public partial class MainWindow : Window
         _sure = true;
         Close();
     }
+
+    /// <summary>True while the window covers the whole screen without its frame.</summary>
+    public bool IsFullScreen => WindowStyle == WindowStyle.None;
 
     public void ToggleFullScreen()
     {

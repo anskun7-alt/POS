@@ -45,15 +45,16 @@ class PaymentPage : Page
         types.Children.Add(Type(Glyph.Copy, "Two ways (split payment)", "", 50, () => Ui.Go(() => Split())).Margin(0, 10, 0, 0));
 
         _changeRow = Line("Change:", _change);
-        _balanceRow = Line("Balance:", _balance);
+        _balanceRow = Line("Still to pay:", _balance);
         _paid.TextChanged += (_, _) => Sums();
-        var sums = Ui.Col(Line("Total:", _total), Line("Paid:", _paid), _changeRow, _balanceRow, _notes, _customer);
+        // The keypad sits right under Paid, where the amount is typed; Enter on the pad is not needed, the payment types pay.
+        var pad = new NumPad(() => _paid, null, 62) { HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 6, 0, 6) };
+        var sums = Ui.Col(Line("To pay:", _total), Line("Paid:", _paid), pad, _changeRow, _balanceRow, _notes, _customer);
         sums.Margin = new(0, 0, 15, 0);
-        var pad = new NumPad(() => _paid, () => Ui.Go(() => Pay(Default)), 66) { HorizontalAlignment = HorizontalAlignment.Right, Margin = new(10) };
-        var money = Ui.Grid("auto,*,auto", "", Ui.Title("Payment"), Scroll(sums).At(1), pad.At(2));
-        var mid = Ui.Grid("auto,*", "", Ui.Title("Payment type"), Scroll(types).At(1));
+        var money = Ui.Grid("auto,*", "", Ui.Title("Payment"), Scroll(sums).At(1));
+        var mid = Ui.Grid("auto,auto,*", "", Ui.Title("Payment type"), Ui.T("Choose how the customer pays; one touch closes the sale.", 13, false, "FgDim").Margin(12, 0, 10, 8).At(1), Scroll(types).At(2));
 
-        var show = Ui.Switch("Show items", S.Flag("payment.showItems"), on => { S.Set("payment.showItems", on); _left.Visibility = on ? Visibility.Visible : Visibility.Collapsed; });
+        var show = Ui.Switch("Show receipt", S.Flag("payment.showItems"), on => { S.Set("payment.showItems", on); _left.Visibility = on ? Visibility.Visible : Visibility.Collapsed; });
         show.VerticalAlignment = VerticalAlignment.Center;
         show.Margin = new(0, 0, 12, 0);
         var head = Ui.Panel(Ui.Grid("", "*,auto", Ui.Title(O.Number == "" ? "Payment" : $"Payment · Sale {O.Number}"), show.At(0, 1)));
@@ -64,7 +65,9 @@ class PaymentPage : Page
         Loaded += (_, _) => { _paid.Focus(); _paid.SelectAll(); };
     }
 
-    public static string TypeIcon(PaymentType t) => t.ChangeAllowed ? Glyph.Cash : t.MarkAsPaid ? Glyph.Card : Glyph.People;
+    /// <summary>Cash, card, online or bank transfer, and credit each have their own sign.</summary>
+    public static string TypeIcon(PaymentType t) => t.ChangeAllowed ? Glyph.Cash : !t.MarkAsPaid ? Glyph.People
+        : t.Name.Contains("online", StringComparison.OrdinalIgnoreCase) || t.Name.Contains("bank", StringComparison.OrdinalIgnoreCase) || t.Name.Contains("transfer", StringComparison.OrdinalIgnoreCase) ? Glyph.Online : Glyph.Card;
 
     static ScrollViewer Scroll(UIElement e) => new() { Content = e, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
 
@@ -87,20 +90,7 @@ class PaymentPage : Page
         var t = Totals;
         CustomerScreen.Show(O);
         _notes.Content = Counter.CashType is { } cash ? Counter.Notes(t.Total, v => Ui.Go(() => Pay(cash, v)), 52) : null;
-        var list = new StackPanel();
-        foreach (var l in t.Lines)
-        {
-            var sub = $"{Ui.Q(l.Item.Qty)} x {Ui.M(l.Item.Price)}" + (l.Discount > 0 ? $"   −{Ui.M(l.Discount)}" : "");
-            var row = Ui.Panel(Ui.Grid("", "*,auto", Ui.Col(Ui.T(l.Item.NameAndPack, 15, true), Ui.T(sub, 12)), Ui.T(Ui.M(l.Total), 15, true).Margin(8, 0, 0, 0).At(0, 1)), "Bg", pad: 8);
-            row.BorderThickness = new(0, 0, 0, 1);
-            list.Children.Add(row);
-        }
-        var sums = Ui.Panel(SalePage.Totals(t), "Bg");
-        sums.BorderThickness = new(0, 1, 0, 0);
-        var panel = Ui.Panel(Ui.Grid("*,auto", "", Scroll(list), sums.At(1)), "Bg");
-        panel.BorderThickness = new(0, 0, 1, 0);
-        panel.Width = 300;
-        _left.Content = panel;
+        _left.Content = Receipt(t);
         _total.Text = Ui.M(t.Total);
         _paid.Text = (t.Total / 100m).ToString("0.00");
         _paid.SelectAll();
@@ -117,6 +107,60 @@ class PaymentPage : Page
         Sums();
     }
 
+    readonly TextBlock _rPaid = Ui.T("", 14, true), _rChange = Ui.T("", 14, true);
+    TextBlock _rChangeLabel = Ui.T("Change", 14, true);
+
+    /// <summary>What the receipt will say, kept up to date while the amount is typed: items, discount, tax, total, paid and change.</summary>
+    FrameworkElement Receipt(OrderTotals t)
+    {
+        static Grid R(string label, TextBlock value, double size = 13, bool bold = false, string? brush = null)
+        {
+            var l = Ui.T(label, size, bold);
+            if (brush != null) { l.Res(TextBlock.ForegroundProperty, brush); value.Res(TextBlock.ForegroundProperty, brush); }
+            value.HorizontalAlignment = HorizontalAlignment.Right;
+            return Ui.Grid("", "*,auto", l, value.At(0, 1)).Margin(0, 2, 0, 2);
+        }
+        var paper = new StackPanel();
+        var name = Ui.T(S.Setting("shop.name"), 17, true);
+        name.HorizontalAlignment = HorizontalAlignment.Center; name.TextAlignment = TextAlignment.Center; name.TextWrapping = TextWrapping.Wrap;
+        var when = Ui.T(S.Now.ToString("dd-MM-yyyy  HH:mm") + (O.Customer is { } c ? $"\n{c.Name}" : ""), 12, false, "FgDim");
+        when.HorizontalAlignment = HorizontalAlignment.Center; when.TextAlignment = TextAlignment.Center;
+        paper.Children.Add(name); paper.Children.Add(when.Margin(0, 2, 0, 0));
+        paper.Children.Add(Ui.Line().Margin(0, 8, 0, 8));
+        foreach (var l in t.Lines)
+        {
+            var sub = $"{Ui.Q(l.Item.Qty)} x {Ui.M(l.Item.Price)}" + (l.Discount > 0 ? $"   −{Ui.M(l.Discount)}" : "");
+            var item = Ui.T(l.Item.NameAndPack, 13, true); item.TextWrapping = TextWrapping.Wrap;
+            paper.Children.Add(Ui.Grid("", "*,auto", Ui.Col(item, Ui.T(sub, 12, false, "FgDim")), Ui.T(Ui.M(l.Total), 13, true).Margin(8, 0, 0, 0).At(0, 1)).Margin(0, 0, 0, 6));
+        }
+        if (t.Lines.Count == 0) paper.Children.Add(Ui.T("No items", 13, false, "FgDim"));
+        paper.Children.Add(Ui.Line().Margin(0, 4, 0, 6));
+        if (t.Discount > 0)
+        {
+            paper.Children.Add(R("Items", Ui.T(Ui.M(t.BeforeDiscount), 13)));
+            paper.Children.Add(R("Discount", Ui.T("−" + Ui.M(t.Discount), 13), brush: "Success"));
+        }
+        if (t.Tax != 0) { paper.Children.Add(R("Before tax", Ui.T(Ui.M(t.Subtotal), 13))); paper.Children.Add(R("Tax", Ui.T(Ui.M(t.Tax), 13))); }
+        paper.Children.Add(R("Total", Ui.T(Ui.M(t.Total), 18, true), 16, true));
+        paper.Children.Add(Ui.Line().Margin(0, 6, 0, 6));
+        paper.Children.Add(R("Paid", _rPaid, 14, true));
+        _rChangeLabel = Ui.T("Change", 14, true);
+        var change = Ui.Grid("", "*,auto", _rChangeLabel, _rChange.At(0, 1)).Margin(0, 2, 0, 2);
+        _rChange.HorizontalAlignment = HorizontalAlignment.Right;
+        paper.Children.Add(change);
+        var footer = S.Setting("receipt.footer");
+        if (footer != "") { var f = Ui.T(footer, 12, false, "FgDim"); f.TextAlignment = TextAlignment.Center; f.HorizontalAlignment = HorizontalAlignment.Center; f.TextWrapping = TextWrapping.Wrap; paper.Children.Add(f.Margin(0, 12, 0, 0)); }
+        // A sheet of paper on the side: the receipt as the customer will get it.
+        var sheet = Ui.Panel(paper, "TileBg", pad: 14).Res(Border.BorderBrushProperty, "Line");
+        sheet.BorderThickness = new(1);
+        sheet.Margin = new(12);
+        var head = Ui.T("Receipt preview", 13, true, "FgDim").Margin(14, 10, 0, 0);
+        var panel = Ui.Panel(Ui.Grid("auto,*", "", head, Scroll(sheet).At(1)), "Bg");
+        panel.BorderThickness = new(0, 0, 1, 0);
+        panel.Width = 330;
+        return panel;
+    }
+
     void Sums()
     {
         var ok = Money.TryParse(_paid.Text, out var paid);
@@ -124,6 +168,10 @@ class PaymentPage : Page
         _changeRow.Visibility = ok && left > 0 ? Visibility.Visible : Visibility.Collapsed;
         _balanceRow.Visibility = ok && left < 0 ? Visibility.Visible : Visibility.Collapsed;
         _change.Text = _balance.Text = Ui.M(left);
+        _rPaid.Text = ok ? Ui.M(paid) : "";
+        _rChangeLabel.Text = ok && left < 0 ? "Still to pay" : "Change";
+        _rChange.Text = ok ? Ui.M(Math.Abs(left)) : "";
+        _rChange.Res(TextBlock.ForegroundProperty, ok && left < 0 ? "Danger" : "Success");
     }
 
     /// <param name="given">The note the customer hands over; null = what is typed under Paid.</param>
@@ -186,7 +234,7 @@ class PaymentPage : Page
             if (types.FindIndex(t => t.ChangeAllowed) is >= 0 and var cash) boxes[cash].Text = ((total - most) / 100m).ToString("0.##");
         }
         Show();
-        var body = Ui.Row(Ui.Col(Ui.T($"Total: {Ui.M(total)}", 18, true).Margin(0, 0, 0, 12), rows, left), new NumPad(() => now, () => Ui.Main.Press()).Margin(30, 0, 0, 0));
+        var body = Ui.Row(Ui.Col(Ui.T($"Total: {Ui.M(total)}", 18, true).Margin(0, 0, 0, 12), rows, left), new NumPad(() => now, null).Margin(30, 0, 0, 0));
         List<PaymentPart> parts = [];
         if (await Ui.Main.Ask("Two ways of paying", body, () =>
             {

@@ -82,6 +82,9 @@ static class Lists
             name.HorizontalAlignment = HorizontalAlignment.Center;
             var b = Ui.B(Ui.Col(Ui.Icon(glyph, 19).Margin(0, 2, 0, 5), name), go, "Flat");
             b.MinWidth = 74; b.Height = 62; b.Padding = new(8, 4, 8, 4);
+            // Adding stands out green, removing red, so neither is pressed by mistake for the other.
+            if (glyph == Glyph.Add) b.Res(Control.ForegroundProperty, "Success");
+            else if (glyph == Glyph.Trash) b.Res(Control.ForegroundProperty, "Danger");
             row.Children.Add(b);
         }
         var p = Ui.Panel(new ScrollViewer { Content = row, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false }, "Bg");

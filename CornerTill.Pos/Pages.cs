@@ -107,7 +107,7 @@ class CreditPage : Page
         amount.FontSize = 30; amount.FontWeight = FontWeights.Bold; amount.TextAlignment = TextAlignment.Right; amount.Height = 56;
         var type = Ui.Pick(S.PaymentTypes(true).Where(p => p.MarkAsPaid && !p.IsPoints), p => p.ChangeAllowed, 265);
         if (type.SelectedItem == null) type.SelectedIndex = 0;
-        var body = Ui.Col(Ui.T($"{d.CustomerName} · {d.Number}", 15, true), Ui.T($"Balance {Ui.M(d.Owed)}", 14, false, "Danger").Margin(0, 2, 0, 6), Ui.Field("Payment type", type), Ui.Field("Amount", amount), new NumPad(() => amount, () => Ui.Main.Press()).Margin(0, 10, 0, 0));
+        var body = Ui.Col(Ui.T($"{d.CustomerName} · {d.Number}", 15, true), Ui.T($"Balance {Ui.M(d.Owed)}", 14, false, "Danger").Margin(0, 2, 0, 6), Ui.Field("Payment type", type), Ui.Field("Amount", amount), new NumPad(() => amount, null).Margin(0, 10, 0, 0));
         if (!await Ui.Main.Ask("Collect payment", body, () => S.CollectCredit(d.Id, (PaymentType)type.SelectedItem!, Ui.Amount(amount.Text)), "Collect", focus: amount)) return false;
         if (((PaymentType)type.SelectedItem!).ChangeAllowed) Counter.Drawer();
         Ui.Main.Toast("Payment saved");
@@ -216,7 +216,7 @@ class SettingsPage : Page
             Ui.Switch("Takeaway", S.Service.TakeawayOn, on => S.SetService(ServiceType.Takeaway, on)), Ui.Switch("Dine in", S.Service.DineInOn, on => S.SetService(ServiceType.DineIn, on)),
             Ui.T("The choice is shown on the sale screen only when both are on.", 13, false, "FgDim"),
             H("Order"), Ui.Field("Default quantity", qty), Flag("A separate row for each item added", "order.rowPerItem"), Flag("Sound when a barcode is scanned", "sound"), Flag("Order numbers start again when the day is closed", "order.resetOnClose"), Flag("Leave out the paisa: a total of 2,175.40 becomes 2,175", "total.whole"),
-            H("Payment"), Flag("Show items on the payment screen", "payment.showItems"), Flag("Ask before a quick payment (F12)", "payment.quickConfirm"), Flag("Ask for the cash in the drawer before the first sale of the day", "cash.askStart"),
+            H("Payment"), Flag("Show the receipt preview on the payment screen", "payment.showItems"), Flag("Ask before a quick payment (F12)", "payment.quickConfirm"), Flag("Ask for the cash in the drawer before the first sale of the day", "cash.askStart"),
             H("Void"), Flag("Ask for a reason when a saved item is voided", "void.requireReason"), Flag("Keep a record of unsaved items that were removed", "void.trackNew"));
     }
 

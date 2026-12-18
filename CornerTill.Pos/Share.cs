@@ -119,7 +119,7 @@ static class Share
     public static string Message(SaleDocument d)
     {
         var rs = S.Setting("shop.currency");
-        var s = $"{S.Setting("shop.name")}\n{(d.IsRefund ? "Refund" : "Receipt")} {d.Number}, {d.CreatedAt:dd-MM-yyyy}\nTotal: {rs} {Ui.M(d.Total)}";
+        var s = $"{S.Setting("shop.name")}\n{(d.IsRefund ? "Refund" : "Receipt")}: {d.Number}\nDate: {d.CreatedAt:dd-MM-yyyy}\nTotal: {rs} {Ui.M(d.Total)}";
         if (!d.IsRefund && !d.IsPaid) s += $"\nStill to pay: {rs} {Ui.M(d.Owed)}";
         return s + (S.Setting("receipt.footer") == "" ? "" : "\n" + S.Setting("receipt.footer"));
     }

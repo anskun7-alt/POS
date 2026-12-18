@@ -16,7 +16,8 @@ static class Glyph
         Full = "\uE740", Power = "\uE7E8", Card = "\uE8C7", History = "\uE81C", Doc = "\uE8A5", Print = "\uE749", Down = "\uE74B", Box = "\uE7B8",
         Bag = "\uE7BF", Dine = "\uED56", Folder = "\uEC50", NewFolder = "\uE8F4", Chart = "\uE9D9", Ok = "\uE73E", People = "\uE716", Calendar = "\uE787",
         Scan = "\uE8FE", Font = "\uE8D2", Hash = "\uE8EF", Star = "\uE734", Refresh = "\uE72C", Clock = "\uE823", Cash = "cash", Shop = "\uE719",
-        Copy = "\uE8C8", Minus = "\uE738", Percent = "\uE94C", Star2 = "\uE735", Up = "\uE74A", Layout = "\uE8A9", Help = "\uE897", Phone = "\uE717", Out = "\uF3B1", Cancelled = "\uE733", Back2 = "\uE750", Save = "\uE74E", Chat = "\uE8BD", Sun = "\uE706", Moon = "\uE708";
+        Copy = "\uE8C8", Minus = "\uE738", Percent = "\uE94C", Star2 = "\uE735", Up = "\uE74A", Layout = "\uE8A9", Help = "\uE897", Phone = "\uE717", Out = "\uF3B1", Cancelled = "\uE733", Back2 = "\uE750", Save = "\uE74E", Chat = "\uE8BD", Sun = "\uE706", Moon = "\uE708",
+        Window = "\uE73F", Rename = "\uE8AC", Grip = "\uE784", Online = "\uE774", Drawer = "\uE838";
 }
 
 /// <summary>Small helpers so every screen is built from the same parts.</summary>
@@ -133,6 +134,9 @@ static class Ui
         return B(Col(Icon(glyph, 19).Margin(0, 2, 0, 5), name), click, "Big", tip);
     }
 
+    /// <summary>The line between two panels that can be dragged. The width chosen is kept by the screen that uses it.</summary>
+    public static System.Windows.Controls.GridSplitter Splitter() => new() { Style = (Style)Application.Current.Resources["Splitter"] };
+
     public static TextBox Box(string text = "", string hint = "", double width = double.NaN) => new()
     {
         Text = text, Tag = hint, Width = width, HorizontalAlignment = double.IsNaN(width) ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
@@ -217,6 +221,7 @@ static class Ui
         var box = Box(start);
         box.FontSize = 32; box.FontWeight = FontWeights.Bold; box.Height = 64;
         box.TextAlignment = TextAlignment.Right; // also says: no barcodes in here
+        NoMinus(box);
         FrameworkElement shown = box;
         if (secret)
         {
@@ -252,10 +257,13 @@ static class Ui
             Say();
             body.Children.Add(says.Margin(0, 8, 0, 0));
         }
-        body.Children.Add(new NumPad(() => box, () => Main.Press(), 72).Margin(0, 12, 0, 0));
+        body.Children.Add(new NumPad(() => box, null, 72).Margin(0, 12, 0, 0));
         var ok = await Main.Ask(title, body, () => { }, "OK", focus: box);
         return ok ? box.Text : null;
     }
+
+    /// <summary>Amounts and quantities here are never below zero, so the minus sign cannot even be typed.</summary>
+    public static void NoMinus(TextBox box) => box.PreviewTextInput += (_, e) => { if (e.Text.Contains('-')) e.Handled = true; };
 
     public static long Amount(string text) => Money.TryParse(text, out var v) ? v : throw new ShopException("Enter a valid amount.");
 }
@@ -266,10 +274,12 @@ static class Ui
 /// </summary>
 class NumPad : StackPanel
 {
-    public NumPad(Func<TextBox> box, Action enter, double key = 60)
+    /// <param name="enter">A big Enter key, for a screen with no OK button of its own; null = none, OK does that job.</param>
+    /// <param name="minus">Only where a figure below zero makes sense.</param>
+    public NumPad(Func<TextBox> box, Action? enter, double key = 60, bool minus = false)
     {
         HorizontalAlignment = HorizontalAlignment.Left;
-        var keys = new Keys(box, enter, key);
+        var keys = new Keys(box, enter, key, minus);
         Button flip = null!;
         bool Open() => Ui.Shop.Mine("pad.show") == "1";
         void Show() { keys.Visibility = Open() ? Visibility.Visible : Visibility.Collapsed; flip.Content = Ui.Label(Glyph.Keyboard, Open() ? "Hide the number pad" : "Number pad", 13, 15); }
@@ -283,30 +293,31 @@ class NumPad : StackPanel
 
 class Keys : Grid
 {
-    public Keys(Func<TextBox> box, Action enter, double key)
+    public Keys(Func<TextBox> box, Action? enter, double key, bool minus)
     {
         for (var i = 0; i < 4; i++) { RowDefinitions.Add(new() { Height = new(key - 12) }); ColumnDefinitions.Add(new() { Width = new(key + (i == 3 ? 12 : 6)) }); }
         for (var n = 1; n <= 9; n++) Digit(n.ToString(), (n - 1) / 3, (n - 1) % 3);
-        Digit("-", 3, 0); Digit("0", 3, 1); Digit(".", 3, 2);
+        if (minus) { Digit("-", 3, 0); Digit("0", 3, 1); } else Digit("0", 3, 0, 2);
+        Digit(".", 3, 2);
+        var span = enter == null ? 2 : 1;
         Children.Add(Ui.B(Ui.Icon(Glyph.Back2, 18), () =>
         {
             var b = box();
             if (b.SelectionLength > 0) b.SelectedText = "";
             else if (b.Text.Length > 0) b.Text = b.Text[..^1];
             b.CaretIndex = b.Text.Length;
-        }, "Key").At(0, 3));
-        Children.Add(Ui.B("C", () => box().Clear(), "Key").At(1, 3));
-        var go = Ui.B(Ui.Icon("\uE751", 22), enter, "Key").At(2, 3, 2);
-        Children.Add(go.Res(Control.BackgroundProperty, "Accent"));
+        }, "Key").At(0, 3, span));
+        Children.Add(Ui.B("C", () => box().Clear(), "Key").At(span, 3, span));
+        if (enter != null) Children.Add(Ui.B(Ui.Icon("\uE751", 22), enter, "Key").At(2, 3, 2).Res(Control.BackgroundProperty, "Accent"));
 
-        void Digit(string d, int r, int c) => Children.Add(Ui.B(Ui.T(d, 24, true), () =>
+        void Digit(string d, int r, int c, int cols = 1) => Children.Add(Ui.B(Ui.T(d, 24, true), () =>
         {
             var b = box();
             if (d == "-") { b.Text = b.Text.StartsWith('-') ? b.Text[1..] : "-" + b.Text; b.CaretIndex = b.Text.Length; return; }
             if (b.SelectionLength > 0) b.SelectedText = d; else b.Text += d;
             b.SelectionLength = 0;
             b.CaretIndex = b.Text.Length;
-        }, "Key").At(r, c));
+        }, "Key").At(r, c, 1, cols));
     }
 }
 

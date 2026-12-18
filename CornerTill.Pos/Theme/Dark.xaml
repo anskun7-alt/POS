@@ -7,6 +7,7 @@
     <SolidColorBrush x:Key="LineSoft" Color="#2A323B" />
     <SolidColorBrush x:Key="Fg" Color="#F4F6F8" />
     <SolidColorBrush x:Key="FgDim" Color="#9DA8B5" />
+    <SolidColorBrush x:Key="FgDisabled" Color="#BCC6D1" />
     <SolidColorBrush x:Key="RowHover" Color="#222931" />
     <SolidColorBrush x:Key="TileBg" Color="#2D3640" />
     <SolidColorBrush x:Key="Accent" Color="#2B87D3" />
