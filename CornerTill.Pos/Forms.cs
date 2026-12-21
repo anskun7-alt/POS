@@ -174,7 +174,25 @@ static partial class Forms
         var stock = Ui.Col(Ui.T(isNew ? "" : $"In stock now: {p.StockText(S.StockOf(p.Id))}", 17, true).Margin(0, 10, 0, 0), Ui.Field("Warn when this many or fewer are left", low), Ui.Field("Then buy this many", again), Ui.Field("From this supplier", seller));
         if (isNew) stock.Children.Add(Ui.Field("On the shelf right now (opening stock)", opening));
         stock.Children.Add(Ui.T("After this, stock changes only through purchases, sales, returns, losses and counts.", 13, false, "FgDim", true).Margin(0, 12, 0, 0));
-        var more = Ui.Col(Ui.Field("Only for customers of this age or older (the cashier is asked to check)", age), Ui.Field("Ready-made comments for this product", comments), Ui.Field("Colour of its button", colour));
+        // The picture: kept here until Save, so Cancel changes nothing.
+        string? picture = isNew ? null : S.Picture(p.Id);
+        var pictureChanged = false;
+        var shown = new System.Windows.Controls.Image { Width = 120, Height = 120, Stretch = System.Windows.Media.Stretch.Uniform, Source = Pictures.From(picture) };
+        var noPicture = Ui.T("No picture", 13, false, "FgDim");
+        noPicture.HorizontalAlignment = HorizontalAlignment.Center; noPicture.VerticalAlignment = VerticalAlignment.Center;
+        Button removePicture = null!;
+        removePicture = Ui.B(Ui.Label(Glyph.Trash, "Remove", 14), () => { picture = null; pictureChanged = true; ShowPicture(); });
+        void ShowPicture() { shown.Source = Pictures.From(picture); noPicture.Visibility = picture == null ? Visibility.Visible : Visibility.Collapsed; removePicture.IsEnabled = picture != null; }
+        var choosePicture = Ui.B(Ui.Label(Glyph.Add, "Choose picture", 14), () =>
+        {
+            var d = new Microsoft.Win32.OpenFileDialog { Filter = "Pictures (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg" };
+            if (d.ShowDialog() != true) return;
+            picture = Pictures.Shrink(d.FileName); pictureChanged = true; ShowPicture();
+        });
+        foreach (var b in new[] { choosePicture, removePicture }) { b.Height = 36; b.Margin = new(0, 0, 0, 8); b.HorizontalAlignment = HorizontalAlignment.Left; }
+        ShowPicture();
+        var pictureBox = Ui.Grid("", "130,*", Ui.Grid("", "", shown, noPicture), Ui.Col(choosePicture, removePicture, Ui.T("Shown on its tile in the Product tiles layout.", 12, false, "FgDim", true)).At(0, 1));
+        var more = Ui.Col(Ui.Field("Picture", pictureBox), Ui.Field("Only for customers of this age or older (the cashier is asked to check)", age), Ui.Field("Ready-made comments for this product", comments), Ui.Field("Colour of its button", colour));
         var body = Tabs(590, 470, ("Details", left), ("Price & tax", tax), ("Packs", packs), ("Deal", parts), ("Stock", stock), ("More", more));
 
         var asked = Ui.Main.Ask(isNew ? "New product" : "Edit product", body, () =>
@@ -205,6 +223,7 @@ static partial class Forms
             if (q > 0 && p.IsDeal) throw new ShopException("A deal has no stock of its own. Leave the opening stock empty.");
             if (q > 0 && !p.AllowFraction && q % Money.One != 0) throw new ShopException("This product is counted in whole numbers only.");
             S.SaveProduct(p);
+            if (pictureChanged) { S.SetPicture(p.Id, picture); Pictures.Changed(p.Id); }
             if (q > 0 && !p.IsService) S.SaveStock(StockKind.InventoryCount, [new() { Product = p, Qty = q, Cost = p.Cost }], note: "Opening stock");
         }, "Save", focus: name);
         // Wherever the cursor is, a scan is this product's barcode and not its name.

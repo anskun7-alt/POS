@@ -42,6 +42,7 @@ static class Program
         Ui.Main = _m = new MainView { Width = _w, Height = _h, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         _host.RootVisual = new Grid { Children = { _m } };
         _m.NewSale();
+        if (args.Contains("new")) { NewPapers(s, now); return 0; }
 
         Shot("01_sale_empty");
         var goods = s.Products().Where(p => p.UseDefaultQuantity).ToList();
@@ -140,6 +141,7 @@ static class Program
         _m.Show(paper); foreach (var p in goods.Take(3)) paper.Add(p); paper.Add(toffee); foreach (var g in s.Products().Where(p => p.Name.StartsWith("Ghee"))) paper.Add(g, g.Packs[0]); Shot("33_purchase");
         Extras(s, now);
         Buying(s, now);
+        NewPapers(s, now);
         _m.Show(new LoginPage()); Shot("34_login");
         s.Layout = "visual"; _m.ToSale(); Shot("35_visual");
         App.ApplyTheme("light"); _m.ClearValue(Control.BackgroundProperty); _m.ClearValue(Control.ForegroundProperty); _m.Res(Control.BackgroundProperty, "Bg").Res(Control.ForegroundProperty, "Fg"); s.Layout = "easy"; _m.ToSale(); Shot("36_light"); Fresh(s, now);
@@ -271,6 +273,85 @@ static class Program
         Ui.Shop.Dispose(); Directory.Delete(dir, true);
         Environment.SetEnvironmentVariable("CORNERTILL_DATA", null);
         Ui.Shop = s; Ui.Order = s.NewOrder(); _m.ClearToasts();
+    }
+
+    /// <summary>Tax by rate, purchases by product, customer import, product pictures, A4 invoices and quotations. "Shots.exe folder w h new" draws only these.</summary>
+    static void NewPapers(Shop s, DateTime now)
+    {
+        if (!s.BillFormatChosen) s.SetBillFormat(BillFormat.Standard);
+        while (_m.HasDialog) _m.OnKey(Key.Escape);
+        // Today: two tax rates sold, and goods bought.
+        var gst = new Tax { Name = "GST", Rate = 1800 }; s.SaveTax(gst);
+        var low = new Tax { Name = "Reduced GST", Rate = 500 }; s.SaveTax(low);
+        var all = s.Products().Where(p => !p.IsDeal && !p.IsService).ToList();
+        for (var i = 0; i < 4; i++) { var p = all[i]; p.TaxIds = [i % 2 == 0 ? gst.Id : low.Id]; s.SaveProduct(p); }
+        all = s.Products().Where(p => !p.IsDeal && !p.IsService).ToList();
+        var day = s.NewOrder(); for (var i = 0; i < 6; i++) day.Add(all[i], 3000, false, now);
+        s.Checkout(day, [new(s.PaymentTypes()[0], day.Totals.Total)], day.Totals.Total);
+        var from = s.Customers().First(c => c.IsSupplier);
+        s.SaveStock(StockKind.Purchase, all.Take(5).Select(p => new StockLine { Product = p, Qty = 24_000, Cost = p.Cost }).ToList(), from, "CT-5701");
+        s.SaveStock(StockKind.ReturnToSupplier, [new() { Product = all[1], Qty = 2000, Cost = all[1].Cost }], from, "CT-5701");
+        Ui.Order = s.NewOrder();
+        _m.ToSale();
+        foreach (var (name, file) in new[] { ("Tax by rate", "97_report_tax"), ("Purchases by product", "97_report_purchases") })
+        {
+            _m.Show(new ManagementPage("Reporting")); Pump();
+            var names = All<ListBox>(_m).First(l => l.Items.Count > 10);
+            names.SelectedItem = names.Items.Cast<ListBoxItem>().First(i => i.Content is TextBlock b && b.Text == name);
+            Shot(file);
+        }
+        _m.Show(new ManagementPage("Customers & suppliers")); Shot("98_customers");
+
+        // A made-up picture for the first products: a coloured round with the first letter.
+        var goods = s.Products().Where(p => !p.IsDeal).Take(6).ToList();
+        var colours = new[] { Colors.Firebrick, Colors.SteelBlue, Colors.DarkOrange, Colors.SeaGreen, Colors.MediumPurple, Colors.Goldenrod };
+        for (var i = 0; i < goods.Count; i++)
+        {
+            var v = new DrawingVisual();
+            using (var c = v.RenderOpen())
+            {
+                c.DrawRectangle(Brushes.White, null, new(0, 0, 240, 240));
+                c.DrawEllipse(new SolidColorBrush(colours[i]), null, new(120, 120), 95, 95);
+                c.DrawText(new FormattedText(goods[i].Name[..1], System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new("Segoe UI"), 110, Brushes.White, 1), new(88, 48));
+            }
+            var bmp = new RenderTargetBitmap(240, 240, 96, 96, PixelFormats.Pbgra32); bmp.Render(v);
+            var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(bmp));
+            var tmp = Path.Combine(Path.GetTempPath(), $"shot-pic-{i}.png");
+            using (var f = File.Create(tmp)) png.Save(f);
+            s.SetPicture(goods[i].Id, Pictures.Shrink(tmp)); Pictures.Changed(goods[i].Id);
+            File.Delete(tmp);
+        }
+        if (!s.BillFormatChosen) s.SetBillFormat(BillFormat.Standard);
+        while (_m.HasDialog) _m.OnKey(Key.Escape);
+        s.Layout = "visual"; _m.ToSale(); Pump();
+        var group = All<Button>(_m).First(b => All<TextBlock>(b).Any(x => x.Text == goods[0].GroupName)); group.RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Shot("99_tiles_pictures"); s.Layout = "easy"; _m.ToSale();
+        var form = Forms.Product(goods[0]); Pump(); All<RadioButton>(_m).First(r => r.Content is TextBlock { Text: "More" }).IsChecked = true; Ask(form, "100_product_picture");
+
+        var o = s.NewOrder(); o.Customer = s.Customers().First(c => c.IsCustomer);
+        foreach (var p in goods.Take(4)) o.Add(p, 2000, false, now);
+        o.Discount = new(DiscountKind.Percent, 500);
+        var sold = s.Checkout(o, [new(s.PaymentTypes()[0], o.Totals.Total)], o.Totals.Total);
+        Ask(Dialogs.Bill("Sale completed", sold), "101_bill_with_a4");
+        Ask(A4.Show(A4.Invoice(sold)), "101_a4_invoice");
+        Pdf.Save(Path.Combine(_out, "invoice_a4.pdf"), A4.Pages(A4.Invoice(sold)));
+
+        var q = s.NewOrder(); q.Customer = s.Customers().First(c => c.IsCustomer);
+        foreach (var p in goods) q.Add(p, 5000, false, now);
+        Ui.Order = q; _m.ToSale();
+        Ask(QuotesView.FromSale(q), "102_make_quote");
+        var quote = s.SaveQuote(q, now.AddDays(7), "Delivery on Friday. Prices include tax.");
+        Ask(A4.Show(A4.Quotation(quote)), "103_a4_quote");
+        Pdf.Save(Path.Combine(_out, "quote_a4.pdf"), A4.Pages(A4.Quotation(quote)));
+        // Long enough for three pages.
+        var big = s.NewOrder();
+        for (var i = 0; i < 70; i++) big.Add(s.Products()[i % s.Products().Count], 1000, true, now);
+        var longPages = A4.Pages(A4.Quotation(s.SaveQuote(big))); Pdf.Save(Path.Combine(_out, "quote_a4_long.pdf"), longPages);
+        for (var i = 0; i < longPages.Count; i++) { var pb = new RenderTargetBitmap(794, 1123, 96, 96, PixelFormats.Pbgra32); pb.Render(longPages[i]); var pe = new PngBitmapEncoder(); pe.Frames.Add(BitmapFrame.Create(pb)); using var pf = File.Create(Path.Combine(_out, $"quote_long_page{i + 1}.png")); pe.Save(pf); }
+        s.CancelQuote(s.SaveQuote(big).Id);
+        Ui.Order = s.NewOrder(); _m.ToSale();
+        _m.Show(new ManagementPage("Quotations")); Shot("104_quotations");
+        Console.WriteLine($"quotes: {string.Join(", ", s.Quotes(now, now).Select(x => x.Number + " " + x.StateText(now)))}; pages long: {A4.Pages(A4.Quotation(s.Quotes(now, now)[0])).Count}");
     }
 
     /// <summary>Screens in a real window follow a new look by themselves; here there is no window, so they are asked to.</summary>

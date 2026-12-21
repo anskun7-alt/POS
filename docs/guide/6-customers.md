@@ -21,3 +21,8 @@ Switch them on in Settings, **Loyalty points**. The customer gets points for eac
 
 ## Do I need to enter an e-mail or a phone number for the till itself?
 No. Nothing has to be signed up for. The shop's phone in **My company** is only printed on the receipts. A receipt goes out with the WhatsApp that is already on your computer, from your own number.
+
+## Many customers at once, from Excel
+Management, Customers & suppliers, **Import**. Choose a .csv file whose first line holds the column names: Code, Name, Phone, Email, Address, Tax number, Discount %, Card, Type. Only **Name** is needed; Type is Customer, Supplier or Both. Somebody with the same code, phone or card is updated, not added twice. A mobile number that Excel cut to 3001234567 becomes 03001234567. If one line is wrong, nothing is imported and the message names the line. What people owe is never imported.
+
+**Export** gives a file in the same form, a good start for your own.

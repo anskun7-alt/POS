@@ -34,3 +34,9 @@ Sell single pieces and whole cartons of the same product: open the product, **Pa
 
 ## What to buy
 Management, Reporting, **What to buy** lists everything below its warning. On a new purchase, **Add what has to be bought** fills the list for you.
+
+## A picture of the product
+Open the product, **More**, **Choose picture**, and pick a PNG or JPG. It is made small by itself and kept in the shop's data, so a backup carries it. The picture shows on the product's tile in the **Product tiles** layout. **Remove** takes it off. Nothing changes until you press **Save**.
+
+## What was bought, product by product
+Management, Reporting, **Purchases by product**: for each product how many came in, what it cost, the average cost of one, what went back to the supplier and from whom it came. **Purchases by supplier** gives the same money per supplier.

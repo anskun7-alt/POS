@@ -20,7 +20,7 @@ class ManagementPage : Page
 
     static readonly (string Name, string Glyph, Func<FrameworkElement> Make)[] Sections =
     [
-        ("Dashboard", Glyph.Chart, () => new DashboardView()), ("Documents", Glyph.Doc, () => new DocumentsView()), ("Products", Glyph.Tag, () => new ProductsView()),
+        ("Dashboard", Glyph.Chart, () => new DashboardView()), ("Documents", Glyph.Doc, () => new DocumentsView()), ("Quotations", Glyph.Doc, () => new QuotesView()), ("Products", Glyph.Tag, () => new ProductsView()),
         ("Offers", Glyph.Percent, () => Simple("offer", () => S.OfferList(), Forms.Offer, [new("Name"), new("The customer gets", 190), new("For", 190), new("When", 220), new("Running now", 110), new("Active", 80)],
             o => [o.Name, o.What, o.ForText, o.When, Yes(o.Runs(S.Now)), Yes(o.Enabled)])),
         ("Price lists", Glyph.Tag, () => Simple("price list", () => S.PriceLists(), Forms.PriceList, [new("Name"), new("Off every product", 150, true), new("Own prices", 120, true), new("Customers", 120, true), new("Active", 90)],
@@ -837,6 +837,29 @@ class ReportsView : UserControl
         return d;
     }
 
+    static DataTable PurchasesByProduct(DateTime f, DateTime t)
+    {
+        var rows = S.PurchasesByProduct(f, t);
+        var d = new DataTable("Purchases by product", new("Code", 55), new("Product"), new("Bought", 75, true), new("Unit", 65), new("Cost", 105, true), new("Cost of one", 95, true),
+            new("Sent back", 130, true), new("Last bought", 95), new("Suppliers", 150))
+            { Note = "Purchase papers in these dates, one line per product. Quantities are in single units, packs included. Cost of one is the average. Sent back = returned to suppliers, with what it was worth." };
+        foreach (var r in rows)
+            d.Add(r, r.Code, r.Name, Ui.Q(r.Bought), r.Unit, Ui.M(r.Cost), r.Bought == 0 ? "-" : Ui.M(r.AverageCost), r.Returned == 0 ? "" : $"{Ui.Q(r.Returned)} ({Ui.M(r.ReturnedCost)})",
+                r.Last == DateTime.MinValue ? "" : r.Last.ToString("dd-MM-yyyy"), r.Suppliers == "" ? "(no supplier)" : r.Suppliers);
+        d.Total = ["Total", "", "", "", Ui.M(rows.Sum(r => r.Cost)), "", rows.Sum(r => r.ReturnedCost) == 0 ? "" : Ui.M(rows.Sum(r => r.ReturnedCost)), "", ""];
+        return d;
+    }
+
+    static DataTable TaxRates(DateTime f, DateTime t)
+    {
+        var rows = S.TaxByRate(f, t);
+        var d = new DataTable("Tax by rate", new("Rate"), new("Bills", 80, true), new("Sales without tax", 150, true), new("Tax", 120, true), new("Sales with tax", 150, true))
+            { Note = "Each tax rate on its own line, as the goods were sold. Refunds are taken off. Sales to tax-free customers count under No tax." };
+        foreach (var r in rows) d.Add(r, r.RateText, r.Bills.ToString(), Ui.M(r.Net), Ui.M(r.Tax), Ui.M(r.Total));
+        d.Total = ["Total", "", Ui.M(rows.Sum(r => r.Net)), Ui.M(rows.Sum(r => r.Tax)), Ui.M(rows.Sum(r => r.Total))];
+        return d;
+    }
+
     static DataTable Voids(DateTime f, DateTime t)
     {
         var rows = S.Voids(f, t);
@@ -1004,7 +1027,7 @@ class ReportsView : UserControl
         ("Daily sales", (f, t) => Amounts("Daily sales", "Date", S.ByDay(f, t).Select(x => x with { Name = Day(x.Name) }), false, true)), ("Weekly sales", (f, t) => ByPeriod("Weekly sales", PeriodKind.Week, f, t)), ("Monthly sales", (f, t) => ByPeriod("Monthly sales", PeriodKind.Month, f, t)), ("Yearly sales", (f, t) => ByPeriod("Yearly sales", PeriodKind.Year, f, t)),
         ("Hourly sales", (f, t) => Amounts("Hourly sales", "Hour", S.ByHour(f, t).Select(x => x with { Name = x.Name + ":00" }), false, true)),
         ("Takeaway and dine in", (f, t) => Amounts("Takeaway and dine in", "Type", S.ByService(f, t), false)),
-        ("Stock in and out", InOut), ("Low stock", (_, _) => LowStock()), ("Purchases by supplier", Purchases), ("Voided items", Voids), ("Offers given", OffersGiven), ("Drawer opened without a sale", Drawer),
+        ("Stock in and out", InOut), ("Low stock", (_, _) => LowStock()), ("Purchases by supplier", Purchases), ("Purchases by product", PurchasesByProduct), ("Tax by rate", TaxRates), ("Voided items", Voids), ("Offers given", OffersGiven), ("Drawer opened without a sale", Drawer),
     ];
 
     public ReportsView()
@@ -1060,12 +1083,35 @@ class CustomersView : UserControl
         _search = Lists.Search("Name, phone or code", () => Load(), 210);
         _who.SelectionChanged += (_, _) => Load();
         Content = Ui.Grid("auto,auto,*", "4*,7*",
-            Lists.Tools((Glyph.Refresh, "Refresh", () => Load()), (Glyph.Add, "New customer", () => Ui.Go(() => Edit(new()))), (Glyph.Add, "New supplier", () => Ui.Go(() => Edit(new() { IsCustomer = false, IsSupplier = true }))), (Glyph.Edit, "Edit", () => Ui.Go(() => Edit(_grid.Need<Customer>("somebody"))))).At(0, 0, 1, 2),
+            Lists.Tools((Glyph.Refresh, "Refresh", () => Load()), (Glyph.Add, "New customer", () => Ui.Go(() => Edit(new()))), (Glyph.Add, "New supplier", () => Ui.Go(() => Edit(new() { IsCustomer = false, IsSupplier = true }))), (Glyph.Edit, "Edit", () => Ui.Go(() => Edit(_grid.Need<Customer>("somebody")))),
+                ("", "", () => { }), (Glyph.Down, "Import", () => Ui.Go(Import)), (Glyph.Save, "Export", Export)).At(0, 0, 1, 2),
             Ui.Row(_who, _search).Margin(8, 8, 8, 8).At(1), _list.At(2), _side.At(1, 1, 2));
         Load();
     }
 
     async Task Edit(Customer c) { if (await Forms.Customer(c)) Load(c.Id); }
+
+    static void Export()
+    {
+        var t = new DataTable("Customers", Shop.CustomerColumns.Select(c => new TCol(c)).ToArray());
+        foreach (var c in S.Customers())
+            t.Add(c, c.Code, c.Name, c.Phone, c.Email, c.Address, c.TaxNumber, c.DiscountPercent == 0 ? "" : (c.DiscountPercent / 100m).ToString("0.##"), c.Card,
+                c.IsCustomer && c.IsSupplier ? "Both" : c.IsSupplier ? "Supplier" : "Customer");
+        Printer.Excel(t);
+    }
+
+    async Task Import()
+    {
+        if (!await Ui.Confirm("Import customers", $"Choose a .csv file. The first line must hold the column names:\n\n{string.Join(", ", Shop.CustomerColumns)}\n\nOnly Name is required. Type is Customer, Supplier or Both. " +
+            "Somebody with the same code, phone or card is updated. What people owe is not imported. Export gives a file in this form.", "Choose file")) return;
+        var d = new OpenFileDialog { Filter = "Excel / CSV file (*.csv)|*.csv" };
+        if (d.ShowDialog() != true) return;
+        string text;
+        try { text = File.ReadAllText(d.FileName); } catch (IOException) { throw new ShopException("The file could not be read. Is it open in Excel?"); }
+        var (added, updated) = S.ImportCustomers(Shop.ParseCsv(text));
+        Load();
+        Ui.Main.Toast($"{added} added, {updated} updated");
+    }
 
     void Load(long select = 0)
     {

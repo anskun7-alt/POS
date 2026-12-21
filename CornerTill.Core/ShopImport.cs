@@ -110,4 +110,61 @@ public sealed partial class Shop
         if (opening.Count > 0) SaveStock(StockKind.InventoryCount, opening, note: "Opening stock from a file");
         return (added, updated);
     });
+
+    /// <summary>Columns of the customer file, the same for saving and reading.</summary>
+    public static readonly string[] CustomerColumns = ["Code", "Name", "Phone", "Email", "Address", "Tax number", "Discount %", "Card", "Type"];
+
+    /// <summary>
+    /// Adds the customers and suppliers of a file; one that is here already (same code, phone or card) is updated. All or nothing.
+    /// Type is Customer, Supplier or Both; empty means Customer. What a customer owes is never read from a file.
+    /// </summary>
+    public (int Added, int Updated) ImportCustomers(List<string[]> rows) => _db.InTransaction(() =>
+    {
+        if (rows.Count < 2) throw new ShopException("The file has no customers. The first line must be the column names.");
+        int Col(params string[] names) => Array.FindIndex(rows[0], h => names.Contains(h.Trim(), StringComparer.OrdinalIgnoreCase));
+        var (code, name, phone, email, address, taxNo, discount, card, type) = (Col("Code"), Col("Name", "Customer name"), Col("Phone", "Phone number", "Mobile"), Col("Email", "E-mail"),
+            Col("Address"), Col("Tax number", "NTN"), Col("Discount %", "Discount"), Col("Card", "Loyalty card"), Col("Type"));
+        if (name < 0) throw new ShopException("The file needs at least the column \"Name\".");
+        var all = Customers();
+        var (added, updated) = (0, 0);
+        for (var n = 1; n < rows.Count; n++)
+        {
+            string At(int col)
+            {
+                var v = col < 0 || col >= rows[n].Length ? "" : rows[n][col].Trim();
+                return v.Length > 1 && v[0] == '\'' && "=+-@".Contains(v[1]) ? v[1..] : v;
+            }
+            if (At(name) == "") throw new ShopException($"Line {n + 1}: the name is missing.");
+            foreach (var c in new[] { phone, card })
+                if (At(c).Contains("E+", StringComparison.OrdinalIgnoreCase))
+                    throw new ShopException($"Line {n + 1}: Excel shortened the number to {At(c)}. Set that column to Text, and save again.");
+            var tel = At(phone);
+            // Excel drops the first 0 of a mobile number: 3001234567 is 03001234567.
+            if (tel.Length == 10 && tel[0] == '3' && tel.All(char.IsAsciiDigit)) tel = "0" + tel;
+            var c0 = all.FirstOrDefault(x => At(code) != "" && x.Code.Equals(At(code), StringComparison.OrdinalIgnoreCase))
+                ?? all.FirstOrDefault(x => tel != "" && x.Phone == tel) ?? all.FirstOrDefault(x => At(card) != "" && x.Card == At(card));
+            var isNew = c0 == null;
+            c0 ??= new();
+            c0.Name = At(name);
+            if (At(code) != "") c0.Code = At(code);
+            if (tel != "") c0.Phone = tel;
+            if (At(email) != "") c0.Email = At(email);
+            if (At(address) != "") c0.Address = At(address);
+            if (At(taxNo) != "") c0.TaxNumber = At(taxNo);
+            if (At(card) != "") c0.Card = At(card);
+            if (At(discount) != "")
+                c0.DiscountPercent = Money.TryParse(At(discount).TrimEnd('%'), out var d) ? d : throw new ShopException($"Line {n + 1}: the discount \"{At(discount)}\" is not a number.");
+            switch (At(type).ToLowerInvariant())
+            {
+                case "": if (isNew) (c0.IsCustomer, c0.IsSupplier) = (true, false); break;
+                case "customer": (c0.IsCustomer, c0.IsSupplier) = (true, false); break;
+                case "supplier": (c0.IsCustomer, c0.IsSupplier) = (false, true); break;
+                case "both": (c0.IsCustomer, c0.IsSupplier) = (true, true); break;
+                default: throw new ShopException($"Line {n + 1}: the type \"{At(type)}\" must be Customer, Supplier or Both.");
+            }
+            try { SaveCustomer(c0); } catch (ShopException x) { throw new ShopException($"Line {n + 1}: {x.Message}"); }
+            if (isNew) { added++; all.Add(c0); } else updated++;
+        }
+        return (added, updated);
+    });
 }

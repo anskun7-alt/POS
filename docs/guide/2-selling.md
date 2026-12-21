@@ -48,3 +48,16 @@ Good products go back on the shelf by themselves. With the reason spoiled, expir
 
 ## Number pad and on-screen keyboard
 Both stay closed, because the keyboard is faster. For a touch screen, or when the keyboard is broken, press the small **Number pad** button in the window, or **Keyboard** at the top. The till remembers if you keep the number pad open.
+
+## An A4 invoice
+After a sale press **A4 invoice**. For an older bill: Management, **Documents**, choose **Sales and refunds**, open the bill and press **A4 invoice**. It shows a full page with the shop's logo, the customer, every line, discounts and each tax rate. **Print on A4** sends it to an office printer; **Save as PDF** and **Send on WhatsApp** work as for the receipt. The receipt printer still prints the small receipt. For a refund it is an **A4 credit note**.
+
+## A quotation
+A customer wants to know the price first:
+1. Add the products to the sale as usual, and choose the customer if you know them.
+2. Press **More**, **Quotation**. Type until when the prices hold and a note, and press **Save quotation**.
+3. The A4 quotation opens: print it, save it as PDF or send it on WhatsApp.
+
+Nothing is taken from stock and no money is recorded; the sale stays on the screen, so press **New sale** when the customer has gone. All quotations are in Management, **Quotations**. When the customer comes back, choose the quotation and press **Open on the till**: the products come back at the quoted prices. Paying it marks the quotation **Sold**. A quotation that will not be sold can be cancelled; it stays on the list.
+
+A sale opened from a quotation and then put on hold forgets the quotation: pay it straight away, or the quotation stays open.

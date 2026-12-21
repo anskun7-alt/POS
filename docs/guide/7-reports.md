@@ -22,6 +22,8 @@ Management, **Reporting**. Choose the list on the left and the dates at the top.
 | Who came and how often | **Customers by day**, **Sales by customer** |
 | What went out of the drawer | **Cash in and out**, **Refunds** |
 | What is missing or expired | **Expired, spoiled, damaged** |
+| The tax to pay, rate by rate | **Tax by rate** |
+| What was bought, product by product | **Purchases by product** |
 
 ## End of the day
 1. Menu, **End of day**. It shows the sales for each way of paying and how much cash should be in the drawer.

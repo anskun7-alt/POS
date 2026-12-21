@@ -73,3 +73,42 @@ public sealed partial class Shop
             Cash(CashKind.Sale), Cash(CashKind.Refund), Cash(CashKind.Collected), Cash(CashKind.In), Cash(CashKind.Out));
     }
 }
+
+/// <summary>All lines sold at one tax rate. Rate is hundredths of a percent; Unknown = older lines sold before the rate was kept.</summary>
+public record TaxAtRate(long Rate, bool Unknown, long Net, long Tax, long Total, int Bills)
+{
+    public string RateText => Unknown ? "Rate not saved (older sales)" : Rate == 0 ? "No tax" : (Rate / 100m).ToString("0.##") + "%";
+}
+
+/// <summary>What came in from suppliers for one product. Quantities are singles (thousandths), money paisa.</summary>
+public record BoughtProduct(long ProductId, string Code, string Name, string Unit, long Bought, long Cost, long Returned, long ReturnedCost, int Papers, DateTime Last, string Suppliers)
+{
+    public long NetQty => Bought - Returned;
+    public long NetCost => Cost - ReturnedCost;
+    /// <summary>What one single cost on average, returns left out.</summary>
+    public long AverageCost => Bought == 0 ? 0 : Money.Round(Cost * 1000m / Bought);
+}
+
+public sealed partial class Shop
+{
+    /// <summary>Sales and refunds between two dates, one line per tax rate. Refunds are taken off.</summary>
+    public List<TaxAtRate> TaxByRate(DateTime from, DateTime to) => _db.Query(
+        "SELECT i.tax_rate AS r, CASE WHEN i.tax_rate = 0 AND i.tax <> 0 THEN 1 ELSE 0 END AS u, " +
+        "SUM(CASE WHEN d.is_refund = 1 THEN -1 ELSE 1 END * (i.total - i.tax)) AS net, SUM(CASE WHEN d.is_refund = 1 THEN -1 ELSE 1 END * i.tax) AS tax, " +
+        "SUM(CASE WHEN d.is_refund = 1 THEN -1 ELSE 1 END * i.total) AS total, COUNT(DISTINCT CASE WHEN d.is_refund = 0 THEN d.id END) AS n " +
+        "FROM document d JOIN document_item i ON i.document_id = d.id WHERE d.created_at >= $1 AND d.created_at < $2 GROUP BY r, u ORDER BY u, r DESC",
+        r => new TaxAtRate(r.Long("r"), r.Bool("u"), r.Long("net"), r.Long("tax"), r.Long("total"), r.Int("n")), from.Date, to.Date.AddDays(1));
+
+    /// <summary>Purchases and returns to suppliers between two dates, one line per product, most spent first.</summary>
+    public List<BoughtProduct> PurchasesByProduct(DateTime from, DateTime to) => _db.Query(
+        "SELECT i.product_id AS pid, COALESCE(p.code, MAX(i.code)) AS code, COALESCE(p.name, MAX(i.name)) AS name, COALESCE((SELECT u.name FROM unit u WHERE u.id = p.unit_id), MAX(i.unit)) AS unit, " +
+        "SUM(CASE WHEN d.kind = 1 THEN ABS(i.change) ELSE 0 END) AS bought, SUM(CASE WHEN d.kind = 1 THEN i.total ELSE 0 END) AS cost, " +
+        "SUM(CASE WHEN d.kind = 4 THEN ABS(i.change) ELSE 0 END) AS back, SUM(CASE WHEN d.kind = 4 THEN ABS(i.total) ELSE 0 END) AS backcost, " +
+        "COUNT(DISTINCT CASE WHEN d.kind = 1 THEN d.id END) AS papers, MAX(CASE WHEN d.kind = 1 THEN d.created_at END) AS last, " +
+        "GROUP_CONCAT(DISTINCT CASE WHEN d.kind = 1 AND d.supplier_name <> '' THEN d.supplier_name END) AS who " +
+        "FROM stock_doc_item i JOIN stock_doc d ON d.id = i.doc_id LEFT JOIN product p ON p.id = i.product_id " +
+        "WHERE d.kind IN (1, 4) AND d.created_at >= $1 AND d.created_at < $2 GROUP BY i.product_id ORDER BY cost DESC, name",
+        r => new BoughtProduct(r.Long("pid"), r.Text("code"), r.Text("name"), r.Text("unit"), r.Long("bought"), r.Long("cost"), r.Long("back"), r.Long("backcost"), r.Int("papers"),
+            r.Text("last") == "" ? DateTime.MinValue : r.Time("last"), r.Text("who").Replace(",", ", ")),
+        from.Date, to.Date.AddDays(1));
+}

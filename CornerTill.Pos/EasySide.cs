@@ -137,6 +137,7 @@ partial class SalePage
         if (_easy) Add(Glyph.Add, "New sale", "Start with an empty list (F8)", () => Ui.Go(NewSale));
         if (_easy) Add(Glyph.Rename, "Sale name", "A name or number for this sale", () => Ui.Go(OrderNumber));
         Add(Glyph.Transfer, "Move items", "To another sale (F7)", () => Ui.Go(Transfer), O.HasItems && free);
+        Add(Glyph.Doc, "Quotation", "Write this sale down as an offer on A4", () => Ui.Go(() => QuotesView.FromSale(O)), O.HasItems);
         Add(O.Locked ? Glyph.Unlock : Glyph.Lock, O.Locked ? "Unlock" : "Lock", O.Locked ? "A manager allows it" : "Put it aside; only a manager unlocks it", () => Ui.Go(ToggleLock), O.HasItems);
         Add(Glyph.Cash, "Cash in / out", "Money put in or taken out", () => Ui.Go(Dialogs.CashInOut));
         if (S.Flag("drawer.on")) Add(Glyph.Drawer, "Open drawer", "Without a sale (F11)", () => Ui.Go(Counter.OpenDrawer));

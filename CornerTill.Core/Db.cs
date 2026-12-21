@@ -301,5 +301,16 @@ public sealed class Db : IDisposable
         UPDATE document SET bill_key = substr(number, 1, length(number) - length(printf('%06d', seq))) || '*', bill_count = seq;
         CREATE INDEX document_bill ON document(bill_key, bill_count);
         """,
+        // A picture for a product, small and inside the data file so a backup carries it.
+        """
+        CREATE TABLE product_picture (product_id INTEGER PRIMARY KEY REFERENCES product(id), data TEXT NOT NULL, updated_at TEXT NOT NULL);
+        """,
+        // Offers to a customer (quotations): never stock, never money. A quotation that is sold points at its bill.
+        """
+        CREATE TABLE quote (id INTEGER PRIMARY KEY, number TEXT NOT NULL UNIQUE, seq INTEGER NOT NULL, customer_id INTEGER REFERENCES customer(id),
+            customer_name TEXT NOT NULL DEFAULT '', valid_until TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', items TEXT NOT NULL,
+            subtotal INTEGER NOT NULL, discount INTEGER NOT NULL, tax INTEGER NOT NULL, total INTEGER NOT NULL,
+            user_name TEXT NOT NULL, created_at TEXT NOT NULL, sold_id INTEGER REFERENCES document(id), cancelled INTEGER NOT NULL DEFAULT 0);
+        """,
     ];
 }

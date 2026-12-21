@@ -189,6 +189,7 @@ public sealed partial class Shop
         foreach (var l in totals.Lines)
             AddLine(doc, l.Item.ProductId, l.Item.Code, l.Item.Name, l.Item.Unit, l.Item.Price, l.Item.Qty, l.Discount, l.Tax, l.Total, l.Item.Comment, null, l.Item.Contains, l.Tax == 0 ? 0 : l.Item.TaxRate, l.Item.Discount.IsSet || l.Item.OfferOff == 0 ? "" : l.Item.OfferName);
         PointsOfSale(doc, o, parts, totals.Total);
+        MarkQuoteSold(o, doc);
         foreach (var p in parts) AddPayment(doc, p.Type, p.Type.Name, p.Amount, p.Type.MarkAsPaid, 0);
         if (part)
         {

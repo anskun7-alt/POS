@@ -652,7 +652,13 @@ partial class SalePage : Page
     {
         var price = Ui.T(Ui.M(p.PriceWithTax) + (p.PriceChangeAllowed ? " *" : ""), 13);
         price.HorizontalAlignment = HorizontalAlignment.Center;
-        return Colour(Ui.B(Ui.Grid("*,26", "", TileName(p.Name), price.At(1)), () => Ui.Go(() => AddProduct(p)), "Tile"), p.Color);
+        var pic = Pictures.Of(p.Id);
+        if (pic == null) return Colour(Ui.B(Ui.Grid("*,26", "", TileName(p.Name), price.At(1)), () => Ui.Go(() => AddProduct(p)), "Tile"), p.Color);
+        // With a picture: the picture on top, the name on one line under it.
+        var name = TileName(p.Name);
+        name.MaxHeight = 20; name.TextWrapping = TextWrapping.NoWrap; name.FontSize = 13;
+        var image = new System.Windows.Controls.Image { Source = pic, Stretch = System.Windows.Media.Stretch.Uniform, Margin = new(0, 0, 0, 3) };
+        return Colour(Ui.B(Ui.Grid("*,20,22", "", image, name.At(1), price.At(2)), () => Ui.Go(() => AddProduct(p)), "Tile"), p.Color);
     }
 
     Button Tile(ProductGroup g)

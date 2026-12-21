@@ -268,6 +268,7 @@ static class Dialogs
             sums.Children.Add(b);
         }
         Add(Glyph.Save, "Save as PDF", () => Share.SavePdf(d));
+        Add(Glyph.Doc, d.IsRefund ? "A4 credit note" : "A4 invoice", () => Ui.Go(() => A4.Show(A4.Invoice(d))));
         Add(Glyph.Chat, "Send on WhatsApp", () => Ui.Go(() => Share.WhatsApp(d)));
         Add(Glyph.Print, "Print shop copy only", () => Share.PrintShopCopy(d));
         if (S.ReceiptCopies(d).Count > 1) sums.Children.Add(Ui.T(Shop.NeedsSignature(d) ? "One copy for the customer. The customer signs the other one and the shop keeps it." : "One copy for the customer, one for the shop.", 13, false, "FgDim", true).Margin(0, 6, 0, 0));

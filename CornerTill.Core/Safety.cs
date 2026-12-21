@@ -15,7 +15,7 @@ public sealed partial class Shop
     public void KeepDraft(Order o)
     {
         if (o.NewItems == 0) { DropDraft(); return; }
-        var text = JsonSerializer.Serialize(new Draft(o.Id, o.Number, o.Note, o.UserName, o.Customer?.Id, o.Service, o.Discount, o.TaxFree, o.AgeChecked, o.Items));
+        var text = JsonSerializer.Serialize(new Draft(o.Id, o.Number, o.Note, o.UserName, o.Customer?.Id, o.Service, o.Discount, o.TaxFree, o.AgeChecked, o.Items, o.QuoteId));
         if (Setting(DraftKey) != text) Set(DraftKey, text);
     }
 
@@ -34,14 +34,14 @@ public sealed partial class Shop
             var o = new Order { UserName = CurrentUser.Name, CreatedAt = Now, Service = d.Service, Number = "" };
             if (d.Id != 0 && _db.Scalar("SELECT COUNT(*) FROM pos_order WHERE id = $1 AND locked = 0", d.Id) > 0) { o.Id = d.Id; o.Number = d.Number; o.UserName = d.UserName; o.Items.AddRange(d.Items); }
             else o.Items.AddRange(d.Items.Where(i => i.State == ItemState.New));
-            (o.Note, o.Discount, o.TaxFree, o.AgeChecked) = (d.Note, d.Discount, d.TaxFree, d.AgeChecked);
+            (o.Note, o.Discount, o.TaxFree, o.AgeChecked, o.QuoteId) = (d.Note, d.Discount, d.TaxFree, d.AgeChecked, d.QuoteId);
             if (d.Customer is { } c) o.Customer = CustomerById(c);
             return o.NewItems == 0 ? null : o;
         }
         catch (JsonException) { return null; }
     }
 
-    record Draft(long Id, string Number, string Note, string UserName, long? Customer, ServiceType Service, Discount Discount, bool TaxFree, int AgeChecked, List<OrderItem> Items);
+    record Draft(long Id, string Number, string Note, string UserName, long? Customer, ServiceType Service, Discount Discount, bool TaxFree, int AgeChecked, List<OrderItem> Items, long? QuoteId = null);
 
     // ------------------------------------------------------ a copy every day
 

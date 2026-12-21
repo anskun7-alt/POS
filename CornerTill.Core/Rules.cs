@@ -191,6 +191,8 @@ public class Order
     public DateTime CreatedAt { get; set; }
     /// <summary>The cashier said this customer is at least so old, so it is asked once for each sale.</summary>
     public int AgeChecked { get; set; }
+    /// <summary>The quotation this sale was opened from; paying it marks that quotation sold.</summary>
+    public long? QuoteId { get; set; }
 
     public OrderTotals Totals => OrderTotals.Of(Items, Discount, TaxFree || Customer?.TaxExempt == true, Whole);
     /// <summary>The shop leaves out what is over a whole rupee.</summary>

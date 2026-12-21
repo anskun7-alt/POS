@@ -35,6 +35,13 @@ static class Pdf
         Write(path, [(Draw(paper, paper.ActualWidth, paper.ActualHeight), paper.ActualWidth, paper.ActualHeight)]);
     }
 
+    /// <summary>Pages that are already laid out at their full size, one PDF page each.</summary>
+    public static void Save(string path, IReadOnlyList<FrameworkElement> pages)
+    {
+        foreach (var p in pages) { p.Measure(new(p.Width, p.Height)); p.Arrange(new(0, 0, p.Width, p.Height)); p.UpdateLayout(); }
+        Write(path, pages.Select(p => (Draw(p, p.Width, p.Height), p.Width, p.Height)));
+    }
+
     public static void Save(string path, DocumentPaginator pages)
     {
         var (w, h) = (pages.PageSize.Width, pages.PageSize.Height);
@@ -135,14 +142,20 @@ static class Share
         Directory.CreateDirectory(folder);
         var file = Path.Combine(folder, FileName(d.Number, ".pdf"));
         Pdf.Save(file, Receipt.Sale(d));
+        await OpenChat(to, Message(d), file);
+    }
+
+    /// <summary>The chat opens with the message written; the PDF is on the clipboard for Ctrl + V. Nothing is sent without the person at the till.</summary>
+    public static async Task OpenChat(string to, string message, string file)
+    {
         try { Clipboard.SetFileDropList([file]); }
         catch (System.Runtime.InteropServices.COMException) { throw new ShopException("Another program is holding the clipboard. Try again."); }
-        var text = Uri.EscapeDataString(Message(d));
+        var text = Uri.EscapeDataString(message);
         using (var app = Registry.ClassesRoot.OpenSubKey("whatsapp"))
             Process.Start(new ProcessStartInfo(app != null ? $"whatsapp://send?phone={to}&text={text}" : $"https://wa.me/{to}?text={text}") { UseShellExecute = true });
         await Ui.Main.Ask("Send on WhatsApp", Ui.Col(
             Ui.T($"The chat with +{to} is opening with the message already written.", 16, wrap: true),
-            Ui.T("1.  Press Ctrl + V in the chat. The receipt PDF is attached.", 16, true, wrap: true).Margin(0, 14, 0, 0),
+            Ui.T("1.  Press Ctrl + V in the chat. The PDF is attached.", 16, true, wrap: true).Margin(0, 14, 0, 0),
             Ui.T("2.  Press Enter to send it.", 16, true, wrap: true).Margin(0, 6, 0, 0),
             Ui.T("The PDF is also kept here: " + file, 13, false, "FgDim", true).Margin(0, 14, 0, 0)), () => { }, "Done", cancelText: null);
     }

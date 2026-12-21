@@ -41,7 +41,7 @@ wrong, please open an issue and it will be corrected.
 | **Dark and light on the home screen,** in the middle of a sale | Has six colour schemes, chosen in its settings |
 
 ### Where Aronium does more
-More languages, e-mail, several warehouses, fiscal printers, product pictures, A4 invoices and quotations, and finer rights for each user.
+More languages, e-mail, several warehouses, fiscal printers, and finer rights for each user.
 
 ## What else is in it
 - **Three sale screens,** changed at any time with the Layout button: Simple, Classic (every button, the way Aronium users know it) and Product tiles. Each cashier has their own choice.
@@ -55,7 +55,10 @@ More languages, e-mail, several warehouses, fiscal printers, product pictures, A
 - **Prices:** offers (percent off, fixed price, buy some get some free) with dates, hours and week days; price lists; loyalty points.
 - **Stock:** purchases, returns to suppliers, losses, counts, expiry dates, what to buy, and what came in and went out in any period.
 - **Money:** profit by product and by day, what customers owe, what you owe suppliers with part payments and a day to pay by.
-- **Reports** for any dates, on a page or the receipt roll, as PDF or Excel.
+- **Reports** for any dates, on a page or the receipt roll, as PDF or Excel, including tax by rate and purchases by product.
+- **A4 invoices and quotations:** any bill as a full-page invoice or credit note; a quotation keeps its prices, takes nothing from stock, and goes back to the till when the customer comes back. Print, PDF or WhatsApp.
+- **Product pictures** on the tiles, kept in the shop's data so a backup carries them.
+- **Customers from Excel:** import and export as a .csv file; the same person is updated, not added twice.
 - **People:** manager and cashiers with a PIN; discounts, prices, voids, refunds and the drawer can each need the manager.
 - **Takeaway and dine in:** takeaway is on and dine in is off at first. The choice shows only when both are on. Tables come with dine in.
 - **Equipment:** receipt printer (80 and 58 mm), cash drawer, kitchen ticket, second screen for the customer, weight labels, price tags.
@@ -76,7 +79,6 @@ More languages, e-mail, several warehouses, fiscal printers, product pictures, A
 ## Not ready yet
 - One computer, one shop: several tills cannot share their data yet. A shared online part is planned.
 - Not yet tried with a real scanner, receipt printer, kitchen printer, cash drawer, scale or second screen, nor with a real WhatsApp chat.
-- Missing so far: tax by rate, purchases by product, importing customers, product pictures, A4 invoices and quotations.
 
 ## Build it
 Needs Windows 10 or 11 (64-bit) and the [.NET 10 SDK](https://dotnet.microsoft.com/download).
