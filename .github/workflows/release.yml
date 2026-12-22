@@ -1,0 +1,26 @@
+name: release
+on:
+  push:
+    branches: [release-upload]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Test, build and check
+        shell: pwsh
+        run: ./publish.ps1
+      - name: Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (Get-FileHash CornerTill-ready/CornerTill.exe -Algorithm SHA256).Hash
+          gh release create v1.0.0 CornerTill-ready/CornerTill.exe --target b72a57c10547405ac9a1d52e399daa115fb2ed10 --title "CornerTill 1.0.0" --notes-file notes.md --latest
+          if ($LASTEXITCODE) { throw 'The release was not made.' }
