@@ -281,12 +281,14 @@ static class Program
         if (!s.BillFormatChosen) s.SetBillFormat(BillFormat.Standard);
         while (_m.HasDialog) _m.OnKey(Key.Escape);
         // Today: two tax rates sold, and goods bought.
-        var gst = new Tax { Name = "GST", Rate = 1800 }; s.SaveTax(gst);
+        var gst = s.Taxes().FirstOrDefault(t => t.Name == "GST"); // the full run has made it already; the shop takes no second tax of one name
+        if (gst == null) { gst = new Tax { Name = "GST", Rate = 1800 }; s.SaveTax(gst); }
         var low = new Tax { Name = "Reduced GST", Rate = 500 }; s.SaveTax(low);
         var all = s.Products().Where(p => !p.IsDeal && !p.IsService).ToList();
         for (var i = 0; i < 4; i++) { var p = all[i]; p.TaxIds = [i % 2 == 0 ? gst.Id : low.Id]; s.SaveProduct(p); }
         all = s.Products().Where(p => !p.IsDeal && !p.IsService).ToList();
         var day = s.NewOrder(); for (var i = 0; i < 6; i++) day.Add(all[i], 3000, false, now);
+        s.Prepare(day); // as the sale screen does: the running offers change what is due
         s.Checkout(day, [new(s.PaymentTypes()[0], day.Totals.Total)], day.Totals.Total);
         var from = s.Customers().First(c => c.IsSupplier);
         s.SaveStock(StockKind.Purchase, all.Take(5).Select(p => new StockLine { Product = p, Qty = 24_000, Cost = p.Cost }).ToList(), from, "CT-5701");
@@ -331,6 +333,7 @@ static class Program
         var o = s.NewOrder(); o.Customer = s.Customers().First(c => c.IsCustomer);
         foreach (var p in goods.Take(4)) o.Add(p, 2000, false, now);
         o.Discount = new(DiscountKind.Percent, 500);
+        s.Prepare(o);
         var sold = s.Checkout(o, [new(s.PaymentTypes()[0], o.Totals.Total)], o.Totals.Total);
         Ask(Dialogs.Bill("Sale completed", sold), "101_bill_with_a4");
         Ask(A4.Show(A4.Invoice(sold)), "101_a4_invoice");

@@ -422,7 +422,7 @@ public sealed partial class Shop
         z.CashOut = _db.Scalar($"SELECT SUM(amount) FROM cash_entry WHERE z_id IS NULL AND register_id = {RegisterId} AND is_in = 0");
         z.CreditCollected = _db.Scalar($"SELECT SUM(amount) FROM payment WHERE z_id IS NULL AND register_id = {RegisterId} AND collected = 1");
         z.Tenders = _db.Query("SELECT t.name, SUM(CASE WHEN d.is_refund = 1 THEN -p.amount ELSE p.amount END) AS a, COUNT(*) AS n FROM payment p " +
-            $"JOIN document d ON d.id = p.document_id JOIN payment_type t ON t.id = p.payment_type_id WHERE p.z_id IS NULL AND p.register_id = {RegisterId} AND p.collected = 0 GROUP BY t.id ORDER BY t.position",
+            $"JOIN document d ON d.id = p.document_id JOIN payment_type t ON t.id = p.payment_type_id WHERE p.z_id IS NULL AND p.register_id = {RegisterId} AND {Tender} GROUP BY t.id ORDER BY t.position",
             r => new NameAmount(r.Text("name"), r.Long("a"), 0, r.Int("n")));
         z.Users = _db.Query($"SELECT {Seller} AS k, SUM({Sign} * d.total) AS a, COUNT(*) AS n FROM document d WHERE d.z_id IS NULL AND d.register_id = {RegisterId} GROUP BY k ORDER BY a DESC",
             r => new NameAmount(r.Text("k"), r.Long("a"), 0, r.Int("n")));
@@ -477,7 +477,16 @@ public sealed partial class Shop
     public List<NameAmount> ByGroup(DateTime from, DateTime to) => Group("CASE WHEN i.group_name = '' THEN '(no group)' ELSE i.group_name END", "i.total", Items, from, to, qty: "(i.qty * i.contains / 1000)");
     public List<NameAmount> ByCustomer(DateTime from, DateTime to) => Group("CASE WHEN d.customer_name = '' THEN '(no customer)' ELSE d.customer_name END", "d.total", "", from, to);
     public List<NameAmount> ByUser(DateTime from, DateTime to) => Group(Seller, "d.total", "", from, to);
-    public List<NameAmount> ByPayment(DateTime from, DateTime to) => Group("p.name", "p.amount", "JOIN payment p ON p.document_id = d.id AND p.collected = 0", from, to);
+    /// <summary>
+    /// How a bill was paid, and how a refund was given back. A refund that came off what the customer owed is given back "on credit":
+    /// without it the credit of the day would stay as high as if nothing had come back, and the payment types would not add up to the sales.
+    /// </summary>
+    const string Tender = "(p.collected = 0 OR (p.collected = 2 AND d.is_refund = 1))";
+
+    /// <summary>After refunds. What came off a debt counts under the name the debt was written with.</summary>
+    public List<NameAmount> ByPayment(DateTime from, DateTime to) => Group(
+        "CASE WHEN p.collected = 2 THEN COALESCE((SELECT c.name FROM payment c WHERE c.document_id = d.refund_of AND c.is_paid = 0), (SELECT t.name FROM payment_type t WHERE t.id = p.payment_type_id), p.name) ELSE p.name END",
+        "p.amount", $"JOIN payment p ON p.document_id = d.id AND {Tender}", from, to);
     public List<NameAmount> ByService(DateTime from, DateTime to) => Group("CASE d.service WHEN 1 THEN 'Dine in' ELSE 'Takeaway' END", "d.total", "", from, to);
     public List<NameAmount> ByDay(DateTime from, DateTime to) => Group("substr(d.created_at, 1, 10)", "d.total", "", from, to, "k");
     public List<NameAmount> ByHour(DateTime from, DateTime to) => Group("substr(d.created_at, 12, 2)", "d.total", "", from, to, "k");
