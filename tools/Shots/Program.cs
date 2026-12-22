@@ -43,6 +43,7 @@ static class Program
         _host.RootVisual = new Grid { Children = { _m } };
         _m.NewSale();
         if (args.Contains("new")) { NewPapers(s, now); return 0; }
+        if (args.Contains("cashier")) { CashierOffice(s); return 0; }
 
         Shot("01_sale_empty");
         var goods = s.Products().Where(p => p.UseDefaultQuantity).ToList();
@@ -121,6 +122,21 @@ static class Program
         Scroll(); Shot("29_company_end");
         _m.Show(new ManagementPage("Dashboard")); Scroll(); Shot("30_dashboard_end");
         Ask(Forms.Product(goods[0]), "31_product");
+        Ask(UnknownBarcode.Ask("8964000123457"), "31_unknown_barcode");
+        // A product that is on the list without this barcode: scanned, chosen by name, sold, and known the next time.
+        Ui.Order = s.NewOrder(); _m.ToSale(); Pump();
+        void Scan(string c) { _m.Scan(c); Pump(); }
+        Scan("8964000123457");
+        if (!_m.HasDialog) Console.WriteLine("Unknown barcode: the till did not ask");
+        _m.Press(); Pump(); if (!_m.HasDialog || Ui.Order.HasItems) Console.WriteLine("Unknown barcode: Enter alone chose a product");
+        All<TextBox>(_m).Last(b => b.IsVisible).Text = "toff"; Pump(); _m.Press(); Pump(); while (_m.HasDialog) { Console.WriteLine("Unknown barcode: another window opened"); _m.OnKey(Key.Escape); }
+        if (Ui.Order.Items is not [{ Name: "Toffee" }]) Console.WriteLine("Unknown barcode: the chosen product is not on the sale");
+        Scan("8964000123457");
+        if (_m.HasDialog || Ui.Order.Items is not [{ Qty: 2000 }]) Console.WriteLine("Unknown barcode: the second scan did not make it 2 on the same line");
+        Scan("8964000123457"); Scan("8964000123457");
+        Console.WriteLine("scanned 4 times: " + string.Join(", ", Ui.Order.Items.Select(i => $"{Ui.Q(i.Qty)} {i.Name}")) + (_m.HasDialog ? " and a window is open" : ""));
+        Ask(Forms.Product(new() { Code = "900", Barcodes = ["8964000123464"] }), "31_product_new");
+        Ui.Order = s.NewOrder(); _m.ToSale(); _m.ClearToasts();
         Ask(Forms.Customer(s.Customers()[0]), "32_customer_form");
         // One product, several packs: on the product, on a purchase and on the sale screen.
         var toffee = s.Products().First(p => p.Name == "Toffee");
@@ -390,6 +406,45 @@ static class Program
         e.Frames.Add(BitmapFrame.Create(b));
         using var file = File.Create(Path.Combine(_out, name + ".png"));
         e.Save(file);
+    }
+
+    /// <summary>What a cashier sees of the office, and that a manager's PIN lasts for one piece of work only.</summary>
+    static void CashierOffice(Shop s)
+    {
+        static Button Press(string text) => All<Button>(_m).First(b => b.IsVisible && All<TextBlock>(b).Any(x => x.Text == text));
+        static void Click(Button b) { b.RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); Pump(); }
+        void Pin(string pin) { All<TextBox>(_m).Last(b => b.IsVisible).Text = pin; _m.Press(); Pump(); }
+        var boss = s.Users().First(u => u.IsManager); s.SaveUser(boss, "4321"); s.SetBillFormat(BillFormat.Standard);
+        s.SignIn(s.Users().First(u => !u.IsManager), "1234"); s.SetMine("tour.done", "1");
+        _m.ClearToasts(); Pump(); while (_m.HasDialog) { _m.OnKey(Key.Escape); Pump(); }
+        Ui.Order = s.NewOrder(); _m.ToSale(); Shot("c01_classic");
+        _m.ToggleKeyboard(); Shot("c02_keyboard"); Click(Press("Shift")); Shot("c03_keyboard_shift"); Click(Press("#+=")); Shot("c04_keyboard_signs"); Click(Press("abc")); _m.ToggleKeyboard();
+        _m.OpenMenu(); Shot("c05_menu"); _m.CloseMenu();
+        _m.Show(new ManagementPage()); Shot("c06_products");
+        _m.Show(new ManagementPage("Reporting")); Shot("c07_locked");
+        _m.Show(new ManagementPage("Customers & suppliers")); Pump();
+        var who = s.Customers().First(c => c.Name == "Usman Tariq" || c.Name == "Sana Malik"); var people = s.Customers().Count;
+        Click(Press("Delete")); Shot("c08_pin");
+        Pin("0000"); if (s.Customers().Count != people || !_m.HasDialog && s.Approver != "") throw new Exception("A wrong PIN let something through.");
+        while (_m.HasDialog) { _m.OnKey(Key.Escape); Pump(); }
+        _m.ClearToasts();
+        _m.Show(new SettingsPage()); Shot("c09_settings");
+        if (All<CheckBox>(_m).Any(c => c.IsEnabled)) throw new Exception("A cashier can change a setting.");
+        Click(Press("Unlock with a manager's PIN")); Pin("4321"); _m.ClearToasts(); Shot("c10_settings_open");
+        if (!All<CheckBox>(_m).All(c => c.IsEnabled) || s.Approver != boss.Name) throw new Exception("The PIN did not open the settings.");
+        _m.Show(new SettingsPage("Cashiers")); Shot("c11_rights");
+        _m.ToSale(); Pump(); if (s.Approver != "") throw new Exception("The permission outlived the settings.");
+        _m.Show(new SettingsPage()); Pump(); if (All<CheckBox>(_m).Any(c => c.IsEnabled)) throw new Exception("The settings stayed open.");
+        _m.Show(new ManagementPage("Products")); Pump(); var first = s.Products()[0]; var n = s.Products().Count;
+        All<DataGrid>(_m).First().SelectedIndex = 0; Click(Press("Delete product")); Pin("4321"); _m.Press(); Pump();
+        if (s.Products().Count != n - 1 || s.Approver != "") throw new Exception($"Delete with a PIN: {n} -> {s.Products().Count}, approver '{s.Approver}'.");
+        var line = s.AuditTrail(s.Now, s.Now)[0]; if (line.What != "Product deleted" || line.AllowedBy != boss.Name) throw new Exception("The audit line is wrong: " + line);
+        _m.ClearToasts();
+        _m.Show(new ManagementPage("Audit trail")); Pump(); Click(Press("Open with a manager's PIN")); Pin("4321"); _m.ClearToasts(); Shot("c12_audit");
+        _m.ToSale(); s.Layout = "visual"; _m.ToSale(); s.Layout = "standard";
+        _ = LayoutChoice.Ask(); Pump(); Click(Press("Product tiles")); Shot("c13_layout_sure");
+        Click(Press("Back to Classic")); if (s.Layout != "standard") throw new Exception("Not back to Classic.");
+        Console.WriteLine("cashier checks passed");
     }
 
     static T? Find<T>(DependencyObject o) where T : DependencyObject => All<T>(o).FirstOrDefault();

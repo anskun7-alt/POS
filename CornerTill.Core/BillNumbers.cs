@@ -77,8 +77,8 @@ public sealed partial class Shop
     /// <summary>Counts for the bills from now on. Bills that are there keep their number.</summary>
     public void SetBillFormat(string pattern)
     {
-        if (!CurrentUser.IsManager) throw new ShopException("Only a manager can change how the receipt numbers look.");
-        Set("bill.format", BillFormat.Check(pattern));
+        if (!CurrentUser.IsManager && Approver == "") throw new ShopException("Only a manager can change how the receipt numbers look.");
+        Set("bill.format", BillFormat.Check(pattern), "How the receipt numbers look");
     }
 
     /// <summary>What the next bill would be called.</summary>

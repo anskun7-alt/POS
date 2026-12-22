@@ -10,7 +10,9 @@
 ## Change or remove one
 Double-click the **sale price**, the **cost** or **in stock** in the list, type the new figure and press `Enter`. `Esc` leaves it as it was.
 
-For everything else choose it in the list and press **Edit product**, or double-click its name. A product that was sold before cannot be deleted, because the old bills need it: switch it off instead.
+For everything else choose it in the list and press **Edit product**, or double-click its name. **Delete product** takes it off the list; the old bills keep it. To stop selling it for a while, switch off **Active** instead.
+
+A cashier may add products. To change one, a manager types their PIN, unless the shop allows it in Settings, **Cashiers**. A delete always needs a manager.
 
 **Copy product** is quick for the same thing in another size. **Join two** puts a product that was entered twice together.
 

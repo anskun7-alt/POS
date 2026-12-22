@@ -321,10 +321,19 @@ class Keys : Grid
     }
 }
 
-/// <summary>On-screen letters for touch screens. Types into whatever box has the cursor.</summary>
+/// <summary>
+/// On-screen keys for a touch screen, laid out like a real keyboard and as wide as the screen allows. They type into the box
+/// that has the cursor; with no box chosen the letters go to the screen itself, which on the sale screen is the search box.
+/// Shift is for one capital letter, a second touch keeps capitals on. Delete goes on deleting while it is held down.
+/// </summary>
 class TouchKeyboard : Border
 {
-    bool _caps;
+    enum Capitals { Off, Once, On }
+    const double High = 54;
+    static readonly string[] LetterRows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"], SignRows = ["@#%&*()+=/", ":;'\"!?_\\|", "<>[]{}~"];
+    Capitals _caps;
+    bool _signs;
+
     public TouchKeyboard()
     {
         this.Res(BackgroundProperty, "BgDark").Res(BorderBrushProperty, "Line");
@@ -335,23 +344,99 @@ class TouchKeyboard : Border
 
     void Build()
     {
-        var rows = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-        foreach (var line in new[] { "1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm,.@" })
-        {
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            foreach (var c in line) { var s = (_caps ? char.ToUpper(c) : c).ToString(); row.Children.Add(K(s, () => Type(s))); }
-            rows.Children.Add(row);
-        }
-        var last = new StackPanel { Orientation = Orientation.Horizontal };
-        last.Children.Add(K(_caps ? "abc" : "ABC", () => { _caps = !_caps; Build(); }, 110));
-        last.Children.Add(K(" ", () => Type(" "), 380));
-        last.Children.Add(K("Delete", () => { if (Box is { } b) { if (b.SelectionLength > 0) b.SelectedText = ""; else if (b.CaretIndex > 0) { var i = b.CaretIndex; b.Text = b.Text.Remove(i - 1, 1); b.CaretIndex = i - 1; } } }, 110));
-        last.Children.Add(K("Hide", () => Ui.Main.ToggleKeyboard(), 110));
-        rows.Children.Add(last);
+        var rows = new StackPanel { MaxWidth = 1080 };
+        var lines = _signs ? SignRows : LetterRows;
+        (UIElement?, double) Sign(char c) => (Letter(c), 1);
+        rows.Children.Add(Line([.. "1234567890".Select(Sign), (Held(Ui.Icon(Glyph.Back2, 20), Delete, "Delete (hold it down to go on)"), 1.6)]));
+        rows.Children.Add(Line([.. lines[0].Select(Sign), (Key(Ui.T("Clear", 15, true), Clear, "Empties the box"), 1.6)]));
+        rows.Children.Add(Line([(null, 0.5), .. lines[1].Select(Sign), (Key(Ui.Row(Ui.Icon("\uE751", 20).Margin(0, 0, 8, 0), Ui.T("Enter", 15, true)), Enter, accent: true), 2.1)]));
+        var shift = Key(Ui.T(_caps == Capitals.On ? "CAPS" : "Shift", 15, true), () => { _caps = _caps switch { Capitals.Off => Capitals.Once, Capitals.Once => Capitals.On, _ => Capitals.Off }; Build(); },
+            "One capital letter. Touch it again to keep capitals on.", _caps != Capitals.Off);
+        shift.IsEnabled = !_signs;
+        rows.Children.Add(Line([(shift, 1.6), .. lines[2].Select(Sign), .. ",.-".Select(Sign)]));
+        rows.Children.Add(Line([
+            (Key(Ui.T(_signs ? "abc" : "#+=", 15, true), () => { _signs = !_signs; Build(); }, _signs ? "Letters" : "Signs"), 1.6), (_signs ? Letter('$') : Letter('@'), 1),
+            (Key(Ui.T("space", 14, false, "FgDim"), () => Type(" ")), 5), (Key(Ui.Icon(Glyph.Left, 16), () => Move(-1), "Cursor to the left"), 1), (Key(Ui.Icon(Glyph.Right, 16), () => Move(1), "Cursor to the right"), 1),
+            (Key(Ui.Row(Ui.Icon(Glyph.Down, 14).Margin(0, 0, 8, 0), Ui.T("Hide", 15, true)), () => Ui.Main.ToggleKeyboard(), "Close the keyboard"), 2)]));
         Child = rows;
     }
 
-    static TextBox? Box => System.Windows.Input.Keyboard.FocusedElement as TextBox;
-    static Button K(string t, Action a, double w = 68) { var b = Ui.B(Ui.T(t, 18, true), a, "Key"); b.Width = w; b.Height = 46; return b; }
-    static void Type(string s) { if (Box is not { } b) return; b.SelectedText = s; b.CaretIndex = b.SelectionStart + s.Length; b.SelectionLength = 0; }
+    /// <summary>The keys of one line, each as wide as its share. null = an empty place.</summary>
+    static Grid Line((UIElement? Key, double Wide)[] keys)
+    {
+        var g = new Grid();
+        foreach (var (key, wide) in keys)
+        {
+            g.ColumnDefinitions.Add(new() { Width = new(wide, GridUnitType.Star) });
+            if (key != null) g.Children.Add(key.At(0, g.ColumnDefinitions.Count - 1));
+        }
+        return g;
+    }
+
+    static Button Key(object face, Action go, string? tip = null, bool accent = false)
+    {
+        var b = Ui.B(face, go, "Key", tip);
+        b.Height = High;
+        return accent ? b.Res(Control.BackgroundProperty, "Accent") : b;
+    }
+
+    Button Letter(char c)
+    {
+        var shown = _caps == Capitals.Off || _signs ? c : char.ToUpper(c);
+        return Key(Ui.T(shown.ToString(), 21, true), () =>
+        {
+            Type(shown.ToString());
+            if (_caps == Capitals.Once && char.IsLetter(c)) { _caps = Capitals.Off; Build(); }
+        });
+    }
+
+    /// <summary>Does its work when it is touched, and again and again while the finger stays on it.</summary>
+    static Button Held(object face, Action go, string tip)
+    {
+        var b = Key(face, () => { }, tip);
+        var again = new System.Windows.Threading.DispatcherTimer();
+        again.Tick += (_, _) => { again.Interval = TimeSpan.FromMilliseconds(55); go(); };
+        b.PreviewMouseLeftButtonDown += (_, _) => { Ui.Try(go); again.Interval = TimeSpan.FromMilliseconds(420); again.Start(); };
+        b.PreviewMouseLeftButtonUp += (_, _) => again.Stop();
+        b.MouseLeave += (_, _) => again.Stop();
+        b.LostMouseCapture += (_, _) => again.Stop();
+        b.IsVisibleChanged += (_, _) => again.Stop();
+        return b;
+    }
+
+    static TextBox? Box => System.Windows.Input.Keyboard.FocusedElement as TextBox is { IsReadOnly: false } b ? b : null;
+
+    static void Type(string s)
+    {
+        if (Box is not { } b)
+        {
+            // No box has the cursor: the screen gets the letter, as it would from a real keyboard.
+            Ui.Main.OnText(new(System.Windows.Input.InputManager.Current.PrimaryKeyboardDevice, new System.Windows.Input.TextComposition(System.Windows.Input.InputManager.Current, Ui.Main, s)) { RoutedEvent = System.Windows.Input.TextCompositionManager.TextInputEvent });
+            return;
+        }
+        // A box for a figure takes figures only, as it does from the number pad.
+        if (b.TextAlignment == TextAlignment.Right && !(char.IsAsciiDigit(s[0]) || s == ".")) return;
+        if (b.MaxLength > 0 && b.Text.Length - b.SelectionLength + s.Length > b.MaxLength) return;
+        b.SelectedText = s;
+        b.CaretIndex = b.SelectionStart + s.Length;
+        b.SelectionLength = 0;
+    }
+
+    static void Delete()
+    {
+        if (Box is not { } b) return;
+        if (b.SelectionLength > 0) b.SelectedText = "";
+        else if (b.CaretIndex > 0) { var i = b.CaretIndex; b.Text = b.Text.Remove(i - 1, 1); b.CaretIndex = i - 1; }
+    }
+
+    static void Clear() { if (Box is { } b) b.Clear(); }
+
+    static void Move(int by) { if (Box is { } b) { b.SelectionLength = 0; b.CaretIndex = Math.Clamp(b.CaretIndex + by, 0, b.Text.Length); } }
+
+    /// <summary>A new line where the box takes several lines; everywhere else what Enter does on a real keyboard.</summary>
+    static void Enter()
+    {
+        if (Box is { AcceptsReturn: true } b) { b.SelectedText = Environment.NewLine; b.CaretIndex = b.SelectionStart + Environment.NewLine.Length; b.SelectionLength = 0; }
+        else Ui.Main.OnKey(System.Windows.Input.Key.Enter);
+    }
 }

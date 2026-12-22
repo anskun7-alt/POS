@@ -32,13 +32,14 @@ static partial class Forms
         const string Cols = "115,8,18,60,8,56,8,80,8,*,42";
         readonly List<(ComboBox Kind, TextBox Size, TextBox Price, TextBox Code, FrameworkElement Row)> _rows = [];
         readonly StackPanel _list = new();
-        readonly List<Unit> _units = S.Units(true);
+        readonly List<Unit> _units;
         readonly Func<string> _single;
         readonly TextBlock _heads;
 
         public PackRows(Product p, Func<string> single)
         {
             _single = single;
+            _units = S.Units().Where(u => u.Enabled || p.Packs.Any(k => k.UnitId == u.Id)).ToList();
             _heads = Ui.T("", 13, false, "FgDim", true);
             var add = Ui.B(Ui.Label(Glyph.Add, "Add a pack", 14), () => Add(new()));
             add.HorizontalAlignment = HorizontalAlignment.Left; add.Height = 38; add.Margin = new(0, 10, 0, 0);
@@ -93,16 +94,19 @@ static partial class Forms
         }).ToList();
     }
 
-    public static async Task<bool> Product(Product p)
+    /// <param name="note">Said above the form: why it opened, when the till opened it by itself.</param>
+    public static async Task<bool> Product(Product p, string note = "")
     {
         var isNew = p.Id == 0;
+        // A fresh one: what is typed here and then cancelled must not stay in the list behind it.
+        if (!isNew) p = S.Products().FirstOrDefault(x => x.Id == p.Id) ?? throw new ShopException("This product is not on the list any more.");
         var name = Ui.Box(p.Name, "Product name");
         var code = Ui.Box(p.Code);
         var bars = Ui.Box(string.Join("\n", p.Barcodes), "Scan here. One barcode on each line.");
         bars.AcceptsReturn = true; bars.Height = 66; bars.VerticalContentAlignment = VerticalAlignment.Top;
         var gen = Ui.B("Generate barcode", () => bars.Text = (bars.Text.Trim() + "\n" + S.NewBarcode()).Trim());
         gen.Margin = new(0, 6, 0, 0); gen.HorizontalAlignment = HorizontalAlignment.Left; gen.Height = 34;
-        var units = S.Units(true);
+        var units = S.Units().Where(u => u.Enabled || u.Id == p.UnitId).ToList(); // one that was switched off stays on the products that have it
         var unit = Ui.Pick(units, u => u.Id == p.UnitId || (isNew && p.UnitId == null && u.Name == "Piece"), double.NaN);
         var packs = new PackRows(p, () => (unit.SelectedItem as Unit)?.Name ?? "");
         unit.SelectionChanged += (_, _) => packs.Named();
@@ -123,7 +127,7 @@ static partial class Forms
         foreach (var b in new[] { cost, markup, price }) { b.TextAlignment = TextAlignment.Right; b.FontSize = 17; }
         var incl = Ui.Switch("Price includes tax", p.TaxIncluded);
         var change = Ui.Switch("Price change allowed on the sale screen", p.PriceChangeAllowed);
-        var taxes = S.Taxes(true).Select(t => (Tax: t, Box: Ui.Switch(t.ToString(), p.TaxIds.Contains(t.Id)))).ToList();
+        var taxes = S.Taxes().Where(t => t.Enabled || p.TaxIds.Contains(t.Id)).Select(t => (Tax: t, Box: Ui.Switch(t.ToString(), p.TaxIds.Contains(t.Id)))).ToList();
         var final = Ui.T("", 15, true, "Accent");
         var busy = false;
         void Show(bool fromMarkup)
@@ -169,8 +173,8 @@ static partial class Forms
             Show(false);
         }));
         addTax.HorizontalAlignment = HorizontalAlignment.Left; addTax.Height = 36; addTax.Margin = new(0, 8, 0, 0);
-        var left = Ui.Col(Ui.Field("Name", name), Two(Ui.Field("Code", code), Ui.Field("Unit (the smallest you sell)", unit)), Ui.Field("Barcodes", Ui.Col(bars, gen)), Ui.Field("Group", group), on, quick, defQty, service, Ui.Field("Description", about));
-        var tax = Ui.Col(Two(Ui.Field("Cost", cost), Ui.Field("Markup %", markup)), Ui.Field("Sale price", price), final.Margin(0, 10, 0, 6), incl, change, Ui.Field("Taxes on this product", taxCol), addTax);
+        var left = Ui.Col(Ui.Field("Name", name), Two(Ui.Field("Code", code), Ui.Field("Unit (the smallest you sell)", unit)), isNew ? Ui.Field("Sale price", price) : new StackPanel(), Ui.Field("Barcodes", Ui.Col(bars, gen)), Ui.Field("Group", group), on, quick, defQty, service, Ui.Field("Description", about));
+        var tax = Ui.Col(Two(Ui.Field("Cost", cost), Ui.Field("Markup %", markup)), isNew ? new StackPanel() : Ui.Field("Sale price", price), final.Margin(0, 10, 0, 6), incl, change, Ui.Field("Taxes on this product", taxCol), addTax);
         var stock = Ui.Col(Ui.T(isNew ? "" : $"In stock now: {p.StockText(S.StockOf(p.Id))}", 17, true).Margin(0, 10, 0, 0), Ui.Field("Warn when this many or fewer are left", low), Ui.Field("Then buy this many", again), Ui.Field("From this supplier", seller));
         if (isNew) stock.Children.Add(Ui.Field("On the shelf right now (opening stock)", opening));
         stock.Children.Add(Ui.T("After this, stock changes only through purchases, sales, returns, losses and counts.", 13, false, "FgDim", true).Margin(0, 12, 0, 0));
@@ -194,7 +198,15 @@ static partial class Forms
         var pictureBox = Ui.Grid("", "130,*", Ui.Grid("", "", shown, noPicture), Ui.Col(choosePicture, removePicture, Ui.T("Shown on its tile in the Product tiles layout.", 12, false, "FgDim", true)).At(0, 1));
         var more = Ui.Col(Ui.Field("Picture", pictureBox), Ui.Field("Only for customers of this age or older (the cashier is asked to check)", age), Ui.Field("Ready-made comments for this product", comments), Ui.Field("Colour of its button", colour));
         var body = Tabs(590, 470, ("Details", left), ("Price & tax", tax), ("Packs", packs), ("Deal", parts), ("Stock", stock), ("More", more));
+        if (note != "")
+        {
+            var said = Ui.T(note, 14, false, "Accent", true);
+            said.Width = 590; said.Margin = new(0, 0, 0, 10);
+            body = Ui.Col(said, body);
+        }
 
+        var warned = "";
+        var (wasDeal, hadPrice) = (p.IsDeal, isNew || p.Price > 0); // as it was, however often Save is pressed
         var asked = Ui.Main.Ask(isNew ? "New product" : "Edit product", body, () =>
         {
             var q = opening.Text.Trim() == "" ? 0 : Money.TryParseQty(opening.Text, out var v) && v >= 0 ? v : throw new ShopException("Enter a valid opening stock.");
@@ -204,7 +216,6 @@ static partial class Forms
             p.AllowFraction = (unit.SelectedItem as Unit)?.AllowFraction == true;
             p.UnitName = (unit.SelectedItem as Unit)?.Name ?? "";
             p.Packs = packs.Read();
-            var wasDeal = p.IsDeal;
             p.Parts = parts.Read();
             p.Favourite = quick.IsChecked == true;
             p.MinAge = age.Text.Trim() == "" ? 0 : int.TryParse(age.Text, out var years) && years is >= 0 and <= 99 ? years : throw new ShopException("Enter the age as a number, for example 18.");
@@ -213,6 +224,12 @@ static partial class Forms
             p.Description = about.Text;
             p.Cost = Amount(cost, "cost"); p.Price = Amount(price, "sale price");
             p.TaxIncluded = incl.IsChecked == true; p.PriceChangeAllowed = change.IsChecked == true;
+            if (hadPrice && p.Price == 0 && p.Enabled && !p.PriceChangeAllowed && p.Name.Trim() != "") throw new ShopException("Enter the sale price. Without it the product would be sold for 0.");
+            if (isNew && warned != p.Name && S.SameName(p.Name) is { } same)
+            {
+                warned = p.Name;
+                throw new ShopException($"{same.Name} (code {same.Code}) is on your list already. Is it the same product? Press Cancel. If this is another one, press Save again.");
+            }
             p.TaxIds = taxes.Where(t => t.Box.IsChecked == true).Select(t => t.Tax.Id).ToList();
             p.LowStock = low.Text.Trim() == "" ? 0 : Money.TryParseQty(low.Text, out var l) && l >= 0 ? l : throw new ShopException("Enter a valid quantity for the stock warning.");
             p.OrderQty = again.Text.Trim() == "" ? 0 : Money.TryParseQty(again.Text, out var more) && more >= 0 ? more : throw new ShopException("Enter a valid quantity to buy.");
@@ -345,16 +362,19 @@ static partial class Forms
     public static async Task<bool> PaymentType(PaymentType p)
     {
         var name = Ui.Box(p.Name, "Name", 420);
-        var key = Ui.Box(p.Shortcut, "For example F12", 200);
         var on = Ui.Switch("Active", p.Enabled);
         var quick = Ui.Switch("Quick payment (F12 pays with it)", p.Quick);
         var cust = Ui.Switch("Customer required", p.CustomerRequired);
         var change = Ui.Switch("Change allowed (cash)", p.ChangeAllowed);
         var paid = Ui.Switch("Mark the sale as paid (off = sale on credit)", p.MarkAsPaid);
-        return await Ui.Main.Ask(p.Id == 0 ? "New payment type" : "Edit payment type", Ui.Col(Ui.Field("Name", name), Ui.Field("Key shown on the button", key), on, quick, cust, change, paid),
+        // A sale on credit always needs a customer, so that switch is not free then.
+        void Credit() { cust.IsEnabled = paid.IsChecked == true; if (!cust.IsEnabled) cust.IsChecked = true; }
+        paid.Click += (_, _) => Credit();
+        Credit();
+        return await Ui.Main.Ask(p.Id == 0 ? "New payment type" : "Edit payment type", Ui.Col(Ui.Field("Name", name), on, quick, cust, change, paid),
             () => S.SavePaymentType(new()
             {
-                Id = p.Id, Code = p.Code, Position = p.Position, Name = name.Text, Shortcut = key.Text.Trim(), Enabled = on.IsChecked == true, Quick = quick.IsChecked == true,
+                Id = p.Id, Code = p.Code, Position = p.Position, Name = name.Text, Enabled = on.IsChecked == true, Quick = quick.IsChecked == true,
                 CustomerRequired = cust.IsChecked == true, ChangeAllowed = change.IsChecked == true, MarkAsPaid = paid.IsChecked == true,
             }), "Save", focus: name);
     }

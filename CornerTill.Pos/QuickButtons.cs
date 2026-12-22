@@ -12,7 +12,9 @@ static class QuickButtons
 
     public static async Task<bool> Edit(List<Product> products)
     {
-        var mine = S.QuickProducts(products, 18).List.ToList();
+        var (chosen, now) = S.QuickProducts(products, 18);
+        var mine = now.ToList();
+        var auto = !chosen; // the till picks what sells most, until something is added or taken off here
         var stock = S.Stock().ToDictionary(r => r.Product.Id, r => r.Qty);
         var search = Ui.Box("", "Find it: name, code, or scan it");
         search.Height = 42;
@@ -30,7 +32,7 @@ static class QuickButtons
             if (mine.Any(x => x.Id == p.Id)) { Ui.Main.Toast($"{p.Name} already has a button"); return; }
             if (mine.Count >= Most) throw new ShopException($"{Most} buttons are the most. Take one off first.");
             mine.Add(p);
-            Draw();
+            Changed();
         }
         void Stock()
         {
@@ -42,7 +44,7 @@ static class QuickButtons
             {
                 var has = mine.Any(x => x.Id == p.Id);
                 var left = p.IsService ? "Service" : p.IsDeal ? "Deal" : $"{Ui.Q(stock.GetValueOrDefault(p.Id))} {p.UnitName} in stock";
-                var b = has ? Ui.B(Ui.Label(Glyph.Ok, "Added", 13, 12), () => { mine.RemoveAll(x => x.Id == p.Id); Draw(); }, "Flat", "Press to take it off") : Ui.B(Ui.Label(Glyph.Add, "Add", 13, 12), () => Add(p));
+                var b = has ? Ui.B(Ui.Label(Glyph.Ok, "Added", 13, 12), () => { mine.RemoveAll(x => x.Id == p.Id); Changed(); }, "Flat", "Press to take it off") : Ui.B(Ui.Label(Glyph.Add, "Add", 13, 12), () => Add(p));
                 b.Height = 34; b.Width = 92; b.Padding = new(4, 0, 4, 0); b.Focusable = false;
                 if (has) b.Res(Control.ForegroundProperty, "Success");
                 all.Children.Add(RowOf(Ui.Grid("", "auto,*,auto", Dot(p), Ui.Col(Ui.T(p.Name, 14, true), Ui.T($"{Ui.M(p.PriceWithTax)}  ·  {left}", 12, false, "FgDim")).At(0, 1), b.At(0, 2))));
@@ -50,17 +52,18 @@ static class QuickButtons
             if (found.Count == 0) all.Children.Add(Lists.Empty("No product matches"));
             else if (found.Count > 80) all.Children.Add(Lists.Empty($"{found.Count - 80} more. Type a name to find them."));
         }
+        void Changed() { auto = false; Draw(); }
         void Draw()
         {
             own.Children.Clear();
             for (var n = 0; n < mine.Count; n++)
             {
                 var (p, at) = (mine[n], n);
-                void Move(int by) { mine.RemoveAt(at); mine.Insert(at + by, p); Draw(); }
+                void Move(int by) { mine.RemoveAt(at); mine.Insert(at + by, p); Changed(); }
                 own.Children.Add(RowOf(Ui.Grid("", "26,auto,*,auto", Ui.T((n + 1).ToString(), 13, false, "FgDim"), Dot(p).At(0, 1), Ui.T(p.Name, 14, true).At(0, 2),
-                    Ui.Row(Small(Glyph.Up, () => Move(-1), "Further up", n > 0), Small(Glyph.Down, () => Move(1), "Further down", n < mine.Count - 1), Small(Glyph.X, () => { mine.RemoveAt(at); Draw(); }, "Take it off")).At(0, 3))));
+                    Ui.Row(Small(Glyph.Up, () => Move(-1), "Further up", n > 0), Small(Glyph.Down, () => Move(1), "Further down", n < mine.Count - 1), Small(Glyph.X, () => { mine.RemoveAt(at); Changed(); }, "Take it off")).At(0, 3))));
             }
-            if (mine.Count == 0) own.Children.Add(Lists.Empty("No buttons of your own. The screen then shows what sells most."));
+            if (mine.Count == 0) own.Children.Add(Lists.Empty(auto ? "The till shows what sells most, by itself." : "No buttons. Save it like this to keep that place empty, or press \"Show what sells most\"."));
             count.Text = mine.Count == 0 ? "" : $"{mine.Count} of {Most}. The first nine also have a key: Ctrl + 1 to 9.";
             Stock();
         }
@@ -79,12 +82,12 @@ static class QuickButtons
         var everybody = Ui.Switch("For every cashier", false);
         everybody.Visibility = S.CurrentUser.IsManager ? Visibility.Visible : Visibility.Collapsed;
         everybody.Margin = new(16, 0, 0, 0);
-        var auto = Ui.B(Ui.Label(Glyph.Chart, "Show what sells most", 14), () => { mine.Clear(); Draw(); }, null, "Takes your own choice away. The buttons then follow your sales by themselves.");
-        auto.MinHeight = 44; auto.Focusable = false;
-        var asked = Ui.Main.Ask("Choose the quick buttons", Ui.Row(left, right), () => S.SetQuick(mine.Select(p => p.Id), everybody.IsChecked == true), "Save", focus: search, extra: [auto, everybody]);
+        var most = Ui.B(Ui.Label(Glyph.Chart, "Show what sells most", 14), () => { mine.Clear(); auto = true; Draw(); }, null, "Takes your own choice away. The buttons then follow your sales by themselves.");
+        most.MinHeight = 44; most.Focusable = false;
+        var asked = Ui.Main.Ask("Choose the quick buttons", Ui.Row(left, right), () => S.SetQuick(auto ? null : mine.Select(p => p.Id), everybody.IsChecked == true), "Save", focus: search, extra: [most, everybody]);
         Ui.Main.TakeScans(code => Add(ScanCode.Find(products, code) is var (p, _) ? p : throw new ShopException("No product has this barcode.")));
         if (!await asked) return false;
-        Ui.Main.Toast(mine.Count == 0 ? "The buttons show what sells most" : $"{mine.Count} quick buttons saved");
+        Ui.Main.Toast(auto ? "The buttons show what sells most" : mine.Count == 0 ? "Saved: no quick buttons" : $"{mine.Count} quick buttons saved");
         return true;
     }
 }

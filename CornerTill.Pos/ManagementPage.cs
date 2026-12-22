@@ -21,31 +21,59 @@ class ManagementPage : Page
     static readonly (string Name, string Glyph, Func<FrameworkElement> Make)[] Sections =
     [
         ("Dashboard", Glyph.Chart, () => new DashboardView()), ("Documents", Glyph.Doc, () => new DocumentsView()), ("Quotations", Glyph.Doc, () => new QuotesView()), ("Products", Glyph.Tag, () => new ProductsView()),
-        ("Offers", Glyph.Percent, () => Simple("offer", () => S.OfferList(), Forms.Offer, [new("Name"), new("The customer gets", 190), new("For", 190), new("When", 220), new("Running now", 110), new("Active", 80)],
+        ("Offers", Glyph.Percent, () => Simple("offer", "money", () => S.OfferList(), Forms.Offer, [new("Name"), new("The customer gets", 190), new("For", 190), new("When", 220), new("Running now", 110), new("Active", 80)],
             o => [o.Name, o.What, o.ForText, o.When, Yes(o.Runs(S.Now)), Yes(o.Enabled)])),
-        ("Price lists", Glyph.Tag, () => Simple("price list", () => S.PriceLists(), Forms.PriceList, [new("Name"), new("Off every product", 150, true), new("Own prices", 120, true), new("Customers", 120, true), new("Active", 90)],
+        ("Price lists", Glyph.Tag, () => Simple("price list", "money", () => S.PriceLists(), Forms.PriceList, [new("Name"), new("Off every product", 150, true), new("Own prices", 120, true), new("Customers", 120, true), new("Active", 90)],
             l => [l.Name, l.Percent == 0 ? "" : $"{l.Percent / 100m:0.##}%", l.Prices.Count.ToString(), S.Customers().Count(c => c.PriceListId == l.Id).ToString(), Yes(l.Enabled)])),
-        ("Stock", Glyph.Box, () => new StockView()), ("Reporting", Glyph.History, () => new ReportsView()), ("Customers & suppliers", Glyph.People, () => new CustomersView()),
-        ("Users & security", Glyph.Person, () => Simple("user", () => S.Users(), Forms.User, [new("Name"), new("Access", 160), new("PIN", 100), new("Active", 90)], u => [u.Name, u.LevelText, u.HasPin ? "Yes" : "No", Yes(u.Enabled)])),
-        ("Registers", Glyph.Cash, () => Simple("register", () => S.Registers(), Forms.Register, [new("Number", 100), new("Name"), new("This computer", 140), new("Active", 90)], r => [r.Id.ToString(), r.Name, r.IsThis ? "Yes" : "", Yes(r.Enabled)])),
-        ("Tables", Glyph.Dine, () => Simple("table", () => S.Tables(), Forms.Table, [new("Name"), new("Part of the shop", 220), new("Active", 90)], t => [t.Name, t.Area, Yes(t.Enabled)])),
-        ("Payment types", Glyph.Card, () => Simple("payment type", () => S.PaymentTypes(), Forms.PaymentType, [new("Name"), new("Key", 80), new("Quick payment", 130), new("Customer required", 150), new("Change allowed", 130), new("Marks as paid", 120), new("Active", 80)],
+        ("Stock", Glyph.Box, () => new StockView()), ("Reporting", Glyph.History, () => new ReportsView()), ("Audit trail", Glyph.Clock, () => new AuditView()), ("Customers & suppliers", Glyph.People, () => new CustomersView()),
+        ("Users & security", Glyph.Person, () => Simple("user", "", () => S.Users(), Forms.User, [new("Name"), new("Access", 160), new("PIN", 100), new("Active", 90)], u => [u.Name, u.LevelText, u.HasPin ? "Yes" : "No", Yes(u.Enabled)])),
+        ("Registers", Glyph.Cash, () => Simple("register", "", () => S.Registers(), Forms.Register, [new("Number", 100), new("Name"), new("This computer", 140), new("Active", 90)], r => [r.Id.ToString(), r.Name, r.IsThis ? "Yes" : "", Yes(r.Enabled)])),
+        ("Tables", Glyph.Dine, () => Simple("table", "lists", () => S.Tables(), Forms.Table, [new("Name"), new("Part of the shop", 220), new("Active", 90)], t => [t.Name, t.Area, Yes(t.Enabled)])),
+        ("Payment types", Glyph.Card, () => Simple("payment type", "money", () => S.PaymentTypes(), Forms.PaymentType, [new("Name"), new("Key", 80), new("Quick payment", 130), new("Customer required", 150), new("Change allowed", 130), new("Marks as paid", 120), new("Active", 80)],
             p => [p.Name, p.Shortcut, Yes(p.Quick), Yes(p.CustomerRequired), Yes(p.ChangeAllowed), Yes(p.MarkAsPaid), Yes(p.Enabled)])),
-        ("Tax rates", Glyph.Percent, () => Simple("tax rate", () => S.Taxes(), Forms.Tax, [new("Name"), new("Code", 140), new("Rate", 110, true), new("Active", 90)], t => [t.Name, t.Code, t.RateText, Yes(t.Enabled)])),
-        ("Units of measurement", Glyph.Hash, () => Simple("unit", () => S.Units(), Forms.Unit, [new("Name"), new("Sold in parts", 140), new("Active", 90)], u => [u.Name, Yes(u.AllowFraction), Yes(u.Enabled)])),
-        ("Void reasons", Glyph.X, () => Simple("void reason", S.VoidReasons, Forms.VoidReason, [new("Reason")], v => [v.Name], S.DeleteVoidReason)),
+        ("Tax rates", Glyph.Percent, () => Simple("tax rate", "money", () => S.Taxes(), Forms.Tax, [new("Name"), new("Code", 140), new("Rate", 110, true), new("Active", 90)], t => [t.Name, t.Code, t.RateText, Yes(t.Enabled)])),
+        ("Units of measurement", Glyph.Hash, () => Simple("unit", "lists", () => S.Units(), Forms.Unit, [new("Name"), new("Sold in parts", 140), new("Active", 90)], u => [u.Name, Yes(u.AllowFraction), Yes(u.Enabled)])),
+        ("Void reasons", Glyph.X, () => Simple("void reason", "lists", S.VoidReasons, Forms.VoidReason, [new("Reason")], v => [v.Name], S.DeleteVoidReason)),
         ("My company", Glyph.Shop, Company),
     ];
 
-    public ManagementPage(string start = "Dashboard")
+    /// <summary>
+    /// Null = open to whoever is signed in. Otherwise what a manager's PIN is asked for. A cashier works in every other section:
+    /// adding is free there, a change asks for a manager where the shop wants it (Settings, Cashiers), and a delete always does.
+    /// </summary>
+    static string? LockOf(string section) => S.CurrentUser.IsManager ? null : section switch
     {
+        "Dashboard" or "Reporting" => S.May("reports") ? null : Shop.CashierRights.First(r => r.Key == "reports").Text,
+        "Users & security" or "Registers" or "My company" or "Audit trail" => section,
+        _ => null,
+    };
+
+    FrameworkElement Locked(string section, string what, Func<FrameworkElement> make)
+    {
+        static TextBlock Mid(TextBlock t) { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextAlignment = TextAlignment.Center; return t; }
+        var open = Ui.B(Ui.Label(Glyph.Unlock, "Open with a manager's PIN", 15), () => Ui.Go(async () => { if (await Counter.Manager(what, true)) _body.Content = make(); }), "Solid");
+        (open.Height, open.Padding, open.HorizontalAlignment) = (48, new(24, 0, 24, 0), HorizontalAlignment.Center);
+        var col = Ui.Col(Ui.Icon(Glyph.Lock, 36, "FgDim"), Mid(Ui.T(section + " is for a manager", 21, true)).Margin(0, 16, 0, 8),
+            Mid(Ui.T("A manager can open it here with their PIN. It closes again when you leave this section. The audit trail notes who allowed it, never the PIN.", 14, false, "FgDim", true)), open.Margin(0, 22, 0, 0));
+        (col.MaxWidth, col.HorizontalAlignment, col.VerticalAlignment) = (460, HorizontalAlignment.Center, VerticalAlignment.Center);
+        return col;
+    }
+
+    public ManagementPage(string? start = null)
+    {
+        start ??= LockOf("Dashboard") == null ? "Dashboard" : "Products";
         var tabs = new StackPanel();
         foreach (var (name, glyph, make) in Sections)
         {
             if (name == "Tables" && !S.Service.DineInOn) continue; // a takeaway shop has none
             FrameworkElement label = _narrow ? Ui.Icon(glyph, 17) : Ui.Label(glyph, name, 14, 17);
             var r = new RadioButton { Content = label, GroupName = "management", ToolTip = _narrow ? name : null, Style = (Style)Application.Current.Resources["SideTab"] };
-            r.Checked += (_, _) => { _name.Text = "Management • " + name; _body.Content = make(); };
+            r.Checked += (_, _) =>
+            {
+                Counter.Release(); // what a manager opened in another section is closed again
+                _name.Text = "Management • " + name;
+                _body.Content = LockOf(name) is { } what ? Locked(name, what, make) : make();
+            };
             tabs.Children.Add(r);
             if (name == start) r.IsChecked = true;
         }
@@ -62,23 +90,28 @@ class ManagementPage : Page
     static string Yes(bool b) => b ? "Yes" : "No";
 
     /// <summary>A short list with New and Edit.</summary>
-    static FrameworkElement Simple<T>(string what, Func<List<T>> load, Func<T, Task<bool>> edit, TCol[] cols, Func<T, string[]> row, Action<T>? delete = null) where T : class, new()
+    /// <param name="right">
+    /// What a cashier needs for a change: "lists" (adding is free), "money" (adding is not: an offer or a tax is money), or "" where
+    /// the whole section is a manager's. A delete always asks for a manager.
+    /// </param>
+    static FrameworkElement Simple<T>(string what, string right, Func<List<T>> load, Func<T, Task<bool>> edit, TCol[] cols, Func<T, string[]> row, Action<T>? delete = null) where T : class, new()
     {
+        async Task<bool> May(bool adding) => right == "" || (adding && right == "lists") || await Counter.Allowed(right);
         var host = new ContentControl { Focusable = false };
         DataGrid g = null!;
         void Load()
         {
             var t = new DataTable(what, cols);
             foreach (var x in load()) t.Add(x, row(x));
-            host.Content = g = Lists.View(t, x => Ui.Go(() => Edit((T)x!)));
+            host.Content = g = Lists.View(t, x => Ui.Go(() => Edit((T)x!, false)));
         }
-        async Task Edit(T x) { if (await edit(x)) Load(); }
+        async Task Edit(T x, bool adding) { if (await May(adding) && await edit(x)) Load(); }
         Load();
-        var tools = new List<(string, string, Action)> { (Glyph.Add, "New", () => Ui.Go(() => Edit(new()))), (Glyph.Edit, "Edit", () => Ui.Go(() => Edit(g.Need<T>("a " + what)))) };
+        var tools = new List<(string, string, Action)> { (Glyph.Add, "New", () => Ui.Go(() => Edit(new(), true))), (Glyph.Edit, "Edit", () => Ui.Go(() => Edit(g.Need<T>("a " + what), false))) };
         if (delete != null) tools.Add((Glyph.Trash, "Delete", () => Ui.Go(async () =>
         {
             var x = g.Need<T>("a " + what);
-            if (await Ui.Confirm("Delete", $"Delete the {what} \"{x}\"?", "Delete", true)) { delete(x); Load(); }
+            if (await Counter.Manager($"Delete a {what}") && await Ui.Confirm("Delete", $"Delete the {what} \"{x}\"?", "Delete", true)) { delete(x); Load(); }
         })));
         return Ui.Grid("auto,*", "", Lists.Tools([.. tools]), host.At(1));
     }
@@ -86,11 +119,11 @@ class ManagementPage : Page
     static FrameworkElement Company()
     {
         var col = new StackPanel { Width = 460, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(25) };
-        var boxes = new List<(string Key, TextBox Box)>();
+        var boxes = new List<(string Key, TextBox Box, string Label)>();
         foreach (var (key, label) in new[] { ("shop.name", "Shop name"), ("shop.branch", "Branch (for example Main branch)"), ("shop.address", "Address"), ("shop.phone", "Phone"), ("shop.tax", "Tax number (NTN / STRN)"), ("shop.currency", "Currency sign") })
         {
             var b = Ui.Box(S.Setting(key));
-            boxes.Add((key, b));
+            boxes.Add((key, b, label));
             col.Children.Add(Ui.Field(label, b));
         }
         // What is typed shows at once on the paper beside it.
@@ -99,23 +132,24 @@ class ManagementPage : Page
         var roll = Ui.Switch("Show it as the receipt printer prints it", false);
         roll.Click += (_, _) => Draw();
         var black = Ui.Switch("Black-and-white logo on the receipt printer", S.Flag("receipt.blackLogo"));
-        black.Click += (_, _) => { S.Set("receipt.blackLogo", black.IsChecked == true); roll.IsChecked = true; Draw(); };
+        black.Click += (_, _) => { S.Set("receipt.blackLogo", black.IsChecked == true, "Black-and-white logo on the receipt printer"); roll.IsChecked = true; Draw(); };
         void Draw() => paper.Content = last == null ? Lists.Empty("The receipt is shown here after the first sale.") : Receipt.Sale(last, roll.IsChecked == true);
         var pick = Ui.B("Choose picture", () =>
         {
             var f = new OpenFileDialog { Filter = "Pictures (*.png;*.jpg;*.jpeg;*.bmp;*.ico)|*.png;*.jpg;*.jpeg;*.bmp;*.ico" };
             if (f.ShowDialog() != true) return;
             S.Set("shop.logo", SmallPicture(f.FileName));
+            S.Note("Settings", "Logo on the receipt", Path.GetFileName(f.FileName));
             Draw();
         });
-        var none = Ui.B("No picture", () => { S.Set("shop.logo", "none"); Draw(); });
+        var none = Ui.B("No picture", () => { S.Set("shop.logo", "none"); S.Note("Settings", "Logo on the receipt", "No picture"); Draw(); });
         col.Children.Add(Ui.Field("Logo on the receipt", Ui.Row(pick, none.Margin(6, 0, 0, 0))));
         col.Children.Add(black.Margin(0, 10, 0, 0));
         col.Children.Add(roll);
         var save = Ui.B("Save", () =>
         {
             if (boxes[0].Box.Text.Trim() == "") throw new ShopException("Enter the shop's name.");
-            boxes.ForEach(b => S.Set(b.Key, b.Box.Text.Trim()));
+            boxes.ForEach(b => S.Set(b.Key, b.Box.Text.Trim(), b.Label));
             Ui.Main.Toast("Saved");
             Draw();
         }, "Solid");
@@ -357,14 +391,21 @@ class StockPaperPage : Page
     }
 
     public override bool TakesScans => true;
-    public override void OnScan(string code) { _scan.Text = code; Ui.Go(Enter); }
+    public override void OnScan(string code) { _scan.Text = code; Ui.Go(() => Enter(true)); }
 
-    async Task Enter()
+    /// <param name="scanned">From the scanner: only the product with exactly this code, never the first one that looks like it.</param>
+    async Task Enter(bool scanned = false)
     {
         var q = ScanCode.Clean(_scan.Text);
         if (q == "") return;
-        var p = S.ProductByBarcode(q) ?? (_live.SelectedItem as ListBoxItem)?.Tag as Product;
-        if (p == null)
+        var p = scanned ? ScanCode.Find(S.Products(), q)?.Product : S.ProductByBarcode(q) ?? (_live.SelectedItem as ListBoxItem)?.Tag as Product;
+        if (p == null && (scanned || IsCode(q)))
+        {
+            _scan.SelectAll();
+            p = await UnknownBarcode.Ask(q, stock: true);
+            if (p == null) return;
+        }
+        else if (p == null)
         {
             _scan.SelectAll();
             if (!await Ui.Confirm("Not found", $"No product matches \"{q}\".\n\nAdd a new product?", "New product")) return;
@@ -456,6 +497,7 @@ class StockPaperPage : Page
             if (way.Later && _supplier == null) throw new ShopException("Choose the supplier first.");
             settle = new(way.Later, way.Type, way.Later ? TypedDate.Read(_due.Text, "day to pay by") : null);
         }
+        if (!await Counter.Allowed("stock")) return;
         if (_lines.Count > 0 && !await Ui.Confirm(StockDocument.Label(_kind), $"Save this paper with {_lines.Count} products? It cannot be changed later; a mistake is corrected with a new paper or a count.", "Save")) return;
         var d = S.SaveStock(_kind, _lines, _supplier, _ref.Text, _note.Text, Loss ? (string)_why.SelectedItem : "", settle);
         if (settle?.Type?.ChangeAllowed == true) Counter.Drawer();
@@ -476,7 +518,7 @@ class StockPaperPage : Page
             case Key.Escape when _live.IsVisible: _scan.Clear(); return true;
             case Key.Escape: Ui.Go(Leave); return true;
             case Key.Up or Key.Down when _live.IsVisible: _live.SelectedIndex = Math.Clamp(_live.SelectedIndex + (k == Key.Up ? -1 : 1), 0, _live.Items.Count - 1); return true;
-            case Key.Enter when _scan.IsKeyboardFocused: Ui.Go(Enter); return true;
+            case Key.Enter when _scan.IsKeyboardFocused: Ui.Go(() => Enter()); return true;
             case Key.Enter when Keyboard.FocusedElement is TextBox: _scan.Focus(); return true;
             case Key.F10: Ui.Go(Save); return true;
             default: return false;
@@ -520,9 +562,14 @@ class GroupTree : UserControl
     }
 }
 
+/// <summary>
+/// Everybody may add a product. Changing one is a cashier's right like the others (Settings, Cashiers): when it is off, a manager
+/// types their PIN for each change. Deleting, and joining two (which deletes one), always asks for a manager.
+/// </summary>
 class ProductsView : UserControl
 {
     static Shop S => Ui.Shop;
+    static Task<bool> MayChange => Counter.Allowed("product");
     readonly GroupTree _tree = new();
     readonly TextBox _search;
     readonly TextBlock _count = Ui.T("", 14);
@@ -556,7 +603,7 @@ class ProductsView : UserControl
         _table = new("Products", new("Code", 50), new("Name"), new("In stock", 70, true), new("Unit", 60), new("Group", 90), new("Barcode", 110), new("Cost", 70, true), new("Before tax", 80, true), new("Taxes", 55), new("Sale price", 80, true), new("Active", 55), new("Updated", 86));
         var stock = S.Stock().ToDictionary(r => r.Product.Id, r => r.Qty);
         foreach (var p in all) _table.Add(p, p.Code, p.Name, stock.TryGetValue(p.Id, out var left) ? Ui.Q(left) : "", p.UnitName, p.GroupName, p.BarcodesText, Ui.M(p.Cost), Ui.M(p.PriceBeforeTax), p.TaxText, Ui.M(p.PriceWithTax), p.Enabled ? "Yes" : "No", p.UpdatedAt.ToString("dd-MM-yyyy"));
-        _count.Text = $"Products count: {all.Count}     Double-click a price, a cost or the stock to change it here";
+        _count.Text = $"Products count: {all.Count}     " + (S.May("product") ? "Double-click a price, a cost or the stock to change it here" : "Adding is free. Changing asks for a manager.");
         _grid = Lists.View(_table, p => { if (InPlace.Open == null) Ui.Go(() => Edit((Product)p!)); });
         _grid.PreviewMouseDoubleClick += (_, e) => { if (Cell(e.OriginalSource) is { } c) e.Handled = Ui.Try(() => Type(c)) && InPlace.Open != null; };
         _grid.SelectionMode = DataGridSelectionMode.Extended;
@@ -567,7 +614,7 @@ class ProductsView : UserControl
         _list.Content = Ui.Col(Lists.Empty("No products yet. Press New product, import a file, or try the program with sample goods.").Margin(20, 80, 20, 10), sample);
     }
 
-    async Task Edit(Product p) { if (await Forms.Product(p)) Reload(); }
+    async Task Edit(Product p) { if ((p.Id == 0 || await MayChange) && await Forms.Product(p)) Reload(); }
 
     static DataGridCell? Cell(object from)
     {
@@ -581,6 +628,7 @@ class ProductsView : UserControl
     {
         if (cell.DataContext is not TRow { Tag: Product picked } row) return;
         var what = cell.Column.Header as string;
+        if (!S.May(what == "In stock" ? "stock" : "product")) return; // the double-click opens the product instead, after a manager's PIN
         var p = S.Products().First(x => x.Id == picked.Id);
         var at = Array.FindIndex(_table.Columns, c => c.Name == what);
         void Done(string shown, string said) { row.C[at] = shown; _grid.Items.Refresh(); Ui.Main.Toast(said); }
@@ -610,12 +658,12 @@ class ProductsView : UserControl
         p.Id = 0; p.Code = S.NextProductCode(); p.Barcodes = []; p.Packs.ForEach(k => k.Barcode = ""); p.Name += " (copy)";
         return p;
     }
-    async Task Group(ProductGroup g) { if (await Forms.Group(g)) Reload(); }
+    async Task Group(ProductGroup g) { if ((g.Id == 0 || await MayChange) && await Forms.Group(g)) Reload(); }
 
     async Task DeleteGroup()
     {
         var g = Chosen;
-        if (!await Ui.Confirm("Delete group", $"Delete the group \"{g.Name}\"?", "Delete", true)) return;
+        if (!await Counter.Manager("Delete a product group") || !await Ui.Confirm("Delete group", $"Delete the group \"{g.Name}\"?", "Delete", true)) return;
         S.DeleteGroup(g);
         Reload();
     }
@@ -623,7 +671,7 @@ class ProductsView : UserControl
     async Task Delete()
     {
         var p = Picked;
-        if (!await Ui.Confirm("Delete product", $"Delete \"{p.Name}\"?\n\nPast sales keep it. To stop selling it for a while, switch off Active instead.", "Delete", true)) return;
+        if (!await Counter.Manager("Delete a product") || !await Ui.Confirm("Delete product", $"Delete \"{p.Name}\"?\n\nPast sales keep it. To stop selling it for a while, switch off Active instead.", "Delete", true)) return;
         S.DeleteProduct(p);
         Reload();
     }
@@ -633,6 +681,7 @@ class ProductsView : UserControl
     {
         var two = _grid.SelectedItems.Cast<TRow>().Select(r => (Product)r.Tag!).ToList();
         if (two.Count != 2) throw new ShopException("Select the two products first: click one, hold Ctrl and click the other.");
+        if (!await Counter.Manager("Join two products (one of them leaves the list)")) return;
         var keep = new ComboBox { ItemsSource = two.Select(p => $"{p.Name} ({p.Code})").ToList(), SelectedIndex = 0, Width = 420, HorizontalAlignment = HorizontalAlignment.Left };
         var note = Ui.T("", 14, false, null, true);
         void Say()
@@ -683,14 +732,20 @@ class ProductsView : UserControl
 
     async Task Import()
     {
-        if (!await Ui.Confirm("Import products", $"Choose a .csv file. The first line must hold the column names:\n\n{string.Join(", ", Shop.ImportColumns)}\n\nOnly Name and Sale price are required. Products with the same code or barcode are updated. Export gives a file in this form.", "Choose file")) return;
+        if (!await MayChange) return; // a file changes the products that are here already
+        using var held = Counter.Holding();
+        if (!await Ui.Confirm("Import products", $"Choose a .csv file. The first line must hold the column names:\n\n{string.Join(", ", Shop.ImportColumns)}\n\nOnly Name and Sale price are required. Products with the same code or barcode are updated. Export gives a file in this form.\n\nThe product file that Aronium saves is read as it is.", "Choose file")) return;
         var d = new OpenFileDialog { Filter = "Excel / CSV file (*.csv)|*.csv" };
         if (d.ShowDialog() != true) return;
         string text;
         try { text = File.ReadAllText(d.FileName); } catch (IOException) { throw new ShopException("The file could not be read. Is it open in Excel?"); }
-        var (added, updated) = S.ImportProducts(Shop.ParseCsv(text));
+        // The sample goods have the codes 1, 2, 3… that a real list starts with: left in, the file would turn them into other products.
+        var samples = S.SampleProducts().Count;
+        var without = samples > 0 && await Ui.Main.Ask("Sample products", Ui.T($"The {samples} sample products are still on the list. Take them off before the file is read?\n\nPast bills keep them.", 16, wrap: true),
+            () => { }, "Take them off", cancelText: "Keep them");
+        var (added, updated) = S.ImportProducts(Shop.ParseCsv(text), without);
         Reload();
-        Ui.Main.Toast($"{added} products added, {updated} updated");
+        Ui.Main.Toast($"{added} products added, {updated} updated" + (without ? $", {samples} sample products taken off" : ""));
     }
 }
 
@@ -776,11 +831,60 @@ class StockView : UserControl
     async Task Quick()
     {
         var p = Picked;
+        if (!await Counter.Allowed("stock")) return;
         if (await Ui.Number("Quick inventory", Ui.Q(S.StockOf(p.Id)).Replace(",", ""), $"How many of {p.Name} are really on the shelf?") is not { } text) return;
         if (!Money.TryParseQty(text, out var q)) throw new ShopException("Enter a valid quantity.");
         S.SaveStock(StockKind.InventoryCount, [new() { Product = p, Qty = q }], note: "Quick inventory");
         Load();
         Ui.Main.Toast($"{p.Name}: {Ui.Q(q)} in stock");
+    }
+}
+
+// ------------------------------------------------------------ audit trail
+
+/// <summary>Who changed what, when, and which manager allowed it. It is only read here: nothing in it can be changed or deleted.</summary>
+class AuditView : UserControl
+{
+    static Shop S => Ui.Shop;
+    readonly Span _span = Span.Month;
+    readonly TextBox _search;
+    readonly TextBlock _count = Ui.T("", 14);
+    readonly ContentControl _list = new() { Focusable = false };
+    DataTable _table = null!;
+
+    public AuditView()
+    {
+        _search = Lists.Search("A name, a product, or what was done", Load, 320);
+        Content = Ui.Grid("auto,auto,*", "",
+            Lists.Tools((Glyph.Refresh, "Refresh", Load), ("", "", () => { }), (Glyph.Print, "Print", () => Printer.Print(_table)), (Glyph.Doc, "PDF", () => Printer.Pdf(_table)), (Glyph.Save, "Excel", () => Printer.Excel(_table))),
+            Ui.Row(Lists.Period(_span, Load), _search, _count.Margin(20, 0, 0, 0)).Margin(8, 8, 8, 8).At(1), _list.At(2));
+        Load();
+    }
+
+    void Load()
+    {
+        var lines = S.AuditTrail(_span.From, _span.To, _search.Text);
+        var many = S.ManyRegisters;
+        var cols = new List<TCol> { new("Date", 135), new("User", 120), new("Allowed by", 120), new("Where", 150), new("What", 220), new("What it is, or before → after") };
+        if (many) cols.Insert(1, new("Register", 110));
+        _table = new DataTable("Audit trail " + _span.Text.Replace("–", "to"), [.. cols]) { Dated = true, Note = "Sales, refunds, voided items, cash in and out and drawer openings have their own lists under Reporting." };
+        foreach (var l in lines)
+        {
+            var row = new List<string> { l.At.ToString("dd-MM-yyyy HH:mm"), l.User, l.AllowedBy, l.Area, l.What, l.Detail };
+            if (many) row.Insert(1, l.Register);
+            _table.Add(l, [.. row]);
+        }
+        _count.Text = $"{lines.Count} lines. Double-click one to read all of it.";
+        _list.Content = lines.Count == 0 ? Lists.Empty("Nothing was changed in this period") : Lists.View(_table, x => Ui.Go(() => Whole((AuditLine)x!)));
+    }
+
+    static Task Whole(AuditLine l)
+    {
+        var text = Ui.T(l.Detail == "" ? "Nothing more was written down." : l.Detail.Replace("; ", "\n"), 15, wrap: true);
+        var who = Ui.T($"{l.At:dd-MM-yyyy HH:mm}  ·  {l.User}" + (l.AllowedBy == "" ? "" : $"  ·  allowed by {l.AllowedBy}") + $"  ·  {l.Area}", 13, false, "FgDim", true);
+        var body = Ui.Col(who.Margin(0, 0, 0, 12), text);
+        body.Width = 620;
+        return Ui.Main.Ask(l.What, body, () => { }, "Close", cancelText: null);
     }
 }
 
@@ -1083,13 +1187,23 @@ class CustomersView : UserControl
         _search = Lists.Search("Name, phone or code", () => Load(), 210);
         _who.SelectionChanged += (_, _) => Load();
         Content = Ui.Grid("auto,auto,*", "4*,7*",
-            Lists.Tools((Glyph.Refresh, "Refresh", () => Load()), (Glyph.Add, "New customer", () => Ui.Go(() => Edit(new()))), (Glyph.Add, "New supplier", () => Ui.Go(() => Edit(new() { IsCustomer = false, IsSupplier = true }))), (Glyph.Edit, "Edit", () => Ui.Go(() => Edit(_grid.Need<Customer>("somebody")))),
+            Lists.Tools((Glyph.Refresh, "Refresh", () => Load()), (Glyph.Add, "New customer", () => Ui.Go(() => Edit(new()))), (Glyph.Add, "New supplier", () => Ui.Go(() => Edit(new() { IsCustomer = false, IsSupplier = true }))), (Glyph.Edit, "Edit", () => Ui.Go(() => Edit(_grid.Need<Customer>("somebody")))), (Glyph.Trash, "Delete", () => Ui.Go(Delete)),
                 ("", "", () => { }), (Glyph.Down, "Import", () => Ui.Go(Import)), (Glyph.Save, "Export", Export)).At(0, 0, 1, 2),
             Ui.Row(_who, _search).Margin(8, 8, 8, 8).At(1), _list.At(2), _side.At(1, 1, 2));
         Load();
     }
 
-    async Task Edit(Customer c) { if (await Forms.Customer(c)) Load(c.Id); }
+    /// <summary>Adding somebody is free; changing somebody is a cashier's right. Deleting always asks for a manager.</summary>
+    async Task Edit(Customer c) { if ((c.Id == 0 || await Counter.Allowed("lists")) && await Forms.Customer(c)) Load(c.Id); }
+
+    async Task Delete()
+    {
+        var c = _grid.Need<Customer>("somebody");
+        var kind = c.IsSupplier && !c.IsCustomer ? "supplier" : "customer";
+        if (!await Counter.Manager($"Delete a {kind}") || !await Ui.Confirm($"Delete {kind}", $"Delete \"{c.Name}\"?\n\nPast bills and purchases keep the name.", "Delete", true)) return;
+        S.DeleteCustomer(c);
+        Load();
+    }
 
     static void Export()
     {
@@ -1102,6 +1216,8 @@ class CustomersView : UserControl
 
     async Task Import()
     {
+        if (!await Counter.Allowed("lists")) return; // a file changes the people who are here already
+        using var held = Counter.Holding();
         if (!await Ui.Confirm("Import customers", $"Choose a .csv file. The first line must hold the column names:\n\n{string.Join(", ", Shop.CustomerColumns)}\n\nOnly Name is required. Type is Customer, Supplier or Both. " +
             "Somebody with the same code, phone or card is updated. What people owe is not imported. Export gives a file in this form.", "Choose file")) return;
         var d = new OpenFileDialog { Filter = "Excel / CSV file (*.csv)|*.csv" };

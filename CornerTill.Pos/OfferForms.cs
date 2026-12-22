@@ -60,7 +60,7 @@ static partial class Forms
         : DateTime.TryParseExact(b.Text.Trim().Replace('/', '-').Replace('.', '-'), ["dd-MM-yyyy", "d-M-yyyy"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : throw new ShopException($"Write the {what} as day-month-year, for example 25-12-2026.");
 
     static int ClockOf(TextBox b) => b.Text.Trim() == "" ? 0
-        : TimeOnly.TryParseExact(b.Text.Trim(), ["HH:mm", "H:mm", "H", "HH"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t.Hour * 60 + t.Minute : throw new ShopException("Write the hours like 17:00.");
+        : TimeOnly.TryParseExact(b.Text.Trim(), ["HH:mm", "H:mm", "%H", "HH"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t.Hour * 60 + t.Minute : throw new ShopException("Write the hours like 17:00.");
 
     static int Whole(TextBox b, string what) => int.TryParse(b.Text.Trim(), out var n) && n is > 0 and < 1000 ? n : throw new ShopException($"Enter {what}.");
 
@@ -126,6 +126,7 @@ static partial class Forms
             var k = (OfferKind)kind.SelectedIndex;
             var (a, b) = (ClockOf(start), ClockOf(end));
             if ((start.Text.Trim() == "") != (end.Text.Trim() == "")) throw new ShopException("Write both hours, or leave both empty for all day.");
+            if (start.Text.Trim() != "" && a == b) throw new ShopException("The two hours are the same. Leave both empty for all day.");
             S.SaveOffer(new()
             {
                 Id = o.Id, Name = name.Text, Kind = k, Value = k == OfferKind.BuyGetFree ? 0 : Amount(value, "number"),

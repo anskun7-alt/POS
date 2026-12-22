@@ -25,6 +25,9 @@ Management, **Reporting**. Choose the list on the left and the dates at the top.
 | The tax to pay, rate by rate | **Tax by rate** |
 | What was bought, product by product | **Purchases by product** |
 
+## Who changed what
+Management, **Audit trail**. Every change is there with the time, who made it, and what it was before and after: products, prices, stock, customers, suppliers, users and settings. When a cashier needed a manager's PIN, the manager's name stands beside it. Nothing in this list can be changed or deleted. Only a manager can open it.
+
 ## End of the day
 1. Menu, **End of day**. It shows the sales for each way of paying and how much cash should be in the drawer.
 2. Count the drawer.

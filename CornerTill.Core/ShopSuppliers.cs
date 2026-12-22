@@ -135,6 +135,7 @@ public sealed partial class Shop
         if (d.Left == 0) throw new ShopException("This paper is paid already.");
         if (amount > Math.Abs(d.Left)) throw new ShopException($"Only {Money.Format(Math.Abs(d.Left))} is left to pay on it.");
         Pay(doc, d.Left > 0 ? amount : -amount, type);
+        Note("Customers & suppliers", d.Left > 0 ? "Supplier paid" : "Money back from a supplier", $"{Money.Format(amount)} for {d.KindText} {d.Number}" + (d.SupplierName == "" ? "" : ", " + d.SupplierName) + (type == null ? "" : ", " + type.Name));
         return 0;
     });
 
@@ -143,6 +144,7 @@ public sealed partial class Shop
     {
         var last = SupplierPayments(doc).LastOrDefault(p => p.CanUndo) ?? throw new ShopException("There is no payment to take back.");
         AddPay(doc, -last.Amount, "Taken back: " + last.Name, null, last.FromRegister, null, last.Id);
+        Note("Customers & suppliers", "Supplier payment taken back", $"{Money.Format(Math.Abs(last.Amount))} of {last.At:dd-MM-yyyy}, {last.Name}");
         return 0;
     });
 

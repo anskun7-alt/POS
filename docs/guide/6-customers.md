@@ -6,6 +6,8 @@
 
 A customer can have a discount, their own price list, a tax number and a loyalty card.
 
+Anybody may add a customer or a supplier. To change one a cashier needs a manager's PIN, unless the shop allows it in Settings, **Cashiers**. **Delete** always needs a manager, and only works when no money is owed either way. Past bills keep the name.
+
 ## Sell on credit
 1. Choose the customer on the sale.
 2. Press **Pay** (`F10`) and choose **Credit**.

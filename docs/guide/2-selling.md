@@ -27,7 +27,9 @@ The till shows what sells most. To choose yourself, press **Change** above the b
 
 ![Choosing the quick buttons](../pictures/quick.png)
 
-Every cashier has their own buttons. A manager can switch on **For every cashier** before saving. **Show what sells most** goes back to the automatic buttons.
+Every cashier has their own buttons. A manager can switch on **For every cashier** before saving. **Show what sells most** goes back to the automatic buttons. Take all of them off and save, and there are no quick buttons at all.
+
+On the Simple screen, the one or two sales put on hold last stand above the cash notes. Press one to go on with it. All of them are behind **On hold**.
 
 ## Somebody has to wait
 1. Press **Hold** (`F9`). Type a name if you like, such as "man with the blue car", or choose the customer. Then press `Enter`.
@@ -48,6 +50,8 @@ Good products go back on the shelf by themselves. With the reason spoiled, expir
 
 ## Number pad and on-screen keyboard
 Both stay closed, because the keyboard is faster. For a touch screen, or when the keyboard is broken, press the small **Number pad** button in the window, or **Keyboard** at the top. The till remembers if you keep the number pad open.
+
+On the on-screen keyboard, **Shift** once is for one capital and twice for all capitals. **#+=** shows the signs. Keep the backspace key pressed to take away more than one letter.
 
 ## An A4 invoice
 After a sale press **A4 invoice**. For an older bill: Management, **Documents**, choose **Sales and refunds**, open the bill and press **A4 invoice**. It shows a full page with the shop's logo, the customer, every line, discounts and each tax rate. **Print on A4** sends it to an office printer; **Save as PDF** and **Send on WhatsApp** work as for the receipt. The receipt printer still prints the small receipt. For a refund it is an **A4 credit note**.

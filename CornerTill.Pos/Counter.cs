@@ -16,23 +16,44 @@ static class Counter
     // ------------------------------------------------------------- permission
 
     /// <summary>True when this user may do it, or a manager types their PIN here.</summary>
-    public static async Task<bool> Allowed(string right)
+    public static async Task<bool> Allowed(string right) => S.May(right) || await Pin(Shop.CashierRights.First(r => r.Key == right).Text, false);
+
+    /// <summary>
+    /// A manager is signed in, or one types their PIN here. For what no cashier may ever do on their own: deleting anything,
+    /// unlocking a sale, the users.
+    /// </summary>
+    /// <param name="hold">The permission stays for the screen that is open, not for one piece of work.</param>
+    public static async Task<bool> Manager(string what, bool hold = false) => S.CurrentUser.IsManager || await Pin(what, hold);
+
+    static bool _held;
+
+    /// <summary>The PIN is written into the audit trail, and so is the manager's name on what the cashier then changes.</summary>
+    static async Task<bool> Pin(string what, bool hold)
     {
-        if (S.May(right)) return true;
-        var what = Shop.CashierRights.First(r => r.Key == right).Text;
         if (await Ui.Number("Manager's PIN", "", $"{what}: a manager must allow it.", true) is not { } pin) return false;
-        Ui.Main.Toast($"Allowed by {S.ManagerByPin(pin).Name}");
+        var manager = S.ManagerByPin(pin);
+        S.NoteAllowed(what, manager);
+        (S.Approver, _held) = (manager.Name, hold);
+        EndWhenDone();
+        Ui.Main.Toast($"Allowed by {manager.Name}");
         return true;
     }
 
-    /// <summary>A manager is signed in, or one types their PIN here. For what no cashier may ever do, such as unlocking a sale.</summary>
-    public static async Task<bool> Manager(string what)
+    /// <summary>A permission is for one piece of work: it is over when the till is at rest again with no window open.</summary>
+    internal static void EndWhenDone() => Ui.Main.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () => { if (!_held && !Ui.Main.HasDialog) Ui.Shop.Approver = ""; });
+
+    /// <summary>Another screen, another section, somebody else: nothing is allowed any more.</summary>
+    internal static void Release() { _held = false; Ui.Shop.Approver = ""; }
+
+    /// <summary>Keeps the permission while a Windows file window is open, which lets the till come to rest in between.</summary>
+    internal static IDisposable Holding()
     {
-        if (S.CurrentUser.IsManager) return true;
-        if (await Ui.Number("Manager's PIN", "", $"{what}: a manager must allow it.", true) is not { } pin) return false;
-        Ui.Main.Toast($"Allowed by {S.ManagerByPin(pin).Name}");
-        return true;
+        var was = _held;
+        _held = true;
+        return new Later(() => { _held = was; EndWhenDone(); });
     }
+
+    sealed class Later(Action end) : IDisposable { public void Dispose() => end(); }
 
     // ----------------------------------------------------------------- selling
 

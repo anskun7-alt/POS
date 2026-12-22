@@ -34,7 +34,7 @@ class OpenSalesPage : Page
 
     OpenOrderInfo? Chosen => (_list.SelectedItem as ListBoxItem)?.Tag as OpenOrderInfo;
 
-    static string Ago(DateTime t)
+    internal static string Ago(DateTime t)
     {
         var m = (int)(S.Now - t).TotalMinutes;
         return m < 1 ? "just now" : m < 60 ? $"{m} min ago" : t.Date == S.Now.Date ? $"since {t:HH:mm}" : $"since {t:dd-MM HH:mm}";
@@ -76,12 +76,13 @@ class OpenSalesPage : Page
     }
 
     /// <summary>Puts the chosen sale on the screen. What is on it now is first saved or dropped.</summary>
-    async Task<bool> Take()
+    Task<bool> Take() => Take((Chosen ?? throw new ShopException("Choose a sale first.")).Id);
+
+    internal static async Task<bool> Take(long id)
     {
-        var o = Chosen ?? throw new ShopException("Choose a sale first.");
-        if (o.Id == Ui.Order.Id) return true;
+        if (id == Ui.Order.Id) return true;
         if (!await Dialogs.LeaveSale()) return false;
-        Ui.Order = S.LoadOrder(o.Id);
+        Ui.Order = S.LoadOrder(id);
         return true;
     }
 

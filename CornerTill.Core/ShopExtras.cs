@@ -108,7 +108,7 @@ public sealed partial class Shop
 
     /// <summary>The customer behind a scanned loyalty card.</summary>
     public Customer? CustomerByCard(string card) => card.Trim() == "" ? null :
-        _db.Query("SELECT * FROM customer WHERE card = $1 AND is_customer = 1 AND enabled = 1", ReadCustomer, card.Trim()).FirstOrDefault();
+        _db.Query("SELECT * FROM customer WHERE card = $1 AND is_customer = 1 AND enabled = 1 AND deleted = 0", ReadCustomer, card.Trim()).FirstOrDefault();
 
     // ------------------------------------------------------------------- deals
 
@@ -143,6 +143,13 @@ public sealed partial class Shop
     /// </summary>
     public void MergeProducts(long keep, long other) => _db.InTransaction(() =>
     {
+        var said = Quietly(() => Merge(keep, other));
+        Note("Products", "Two products joined", said);
+        return 0;
+    });
+
+    string Merge(long keep, long other)
+    {
         if (keep == other) throw new ShopException("Choose two different products.");
         var all = Products();
         var (a, b) = (all.FirstOrDefault(p => p.Id == keep), all.FirstOrDefault(p => p.Id == other));
@@ -175,23 +182,26 @@ public sealed partial class Shop
         _db.Run("UPDATE offer SET product_id = $1 WHERE product_id = $2", keep, other);
         _db.Run("DELETE FROM price_list_item WHERE product_id = $1", other);
         _db.Run("UPDATE product SET deleted = 1, updated_at = $2 WHERE id = $1", other, Now);
-        return 0;
-    });
+        return $"{b.Name} (code {b.Code}) went into {a.Name} (code {a.Code})" + (moved == 0 ? "" : $", with {Money.FormatQty(moved)} in stock");
+    }
 
     // ----------------------------------------------------------- at the counter
 
     public int OpenOrderCount => (int)_db.Scalar("SELECT COUNT(*) FROM pos_order");
 
-    /// <summary>The cashier's own buttons, in the cashier's own order. Nothing = back to what the shop chose, or to what sells most.</summary>
-    public void SetQuick(IEnumerable<long> products, bool everybody = false)
+    /// <summary>The cashier's own buttons, in the cashier's own order. An empty list is a choice too: no buttons at all. Null = no own choice, so the till picks what sells most.</summary>
+    public void SetQuick(IEnumerable<long>? products, bool everybody = false)
     {
-        var text = string.Join(",", products.Distinct());
+        var text = products == null ? "" : string.Join(",", products.Distinct()) is { Length: > 0 } ids ? ids : NoQuick;
         if (everybody) SetForAll("quick.list", text); else SetMine("quick.list", text);
     }
+
+    const string NoQuick = "none";
 
     /// <summary>The products on the sale screen's own buttons: the cashier's own, or the ones the owner chose, or else what was sold most in the last 30 days.</summary>
     public (bool Chosen, List<Product> List) QuickProducts(List<Product> all, int most)
     {
+        if (Mine("quick.list") == NoQuick) return (true, []);
         var mine = Mine("quick.list").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => all.FirstOrDefault(p => p.Id.ToString() == x)).OfType<Product>().ToList();
         if (mine.Count > 0) return (true, mine);
         if (all.Where(p => p.Favourite).ToList() is { Count: > 0 } own) return (true, own);
@@ -217,9 +227,11 @@ public sealed partial class Shop
         $"SELECT (SELECT COUNT(*) FROM document WHERE z_id IS NULL AND register_id = {RegisterId}) + (SELECT COUNT(*) FROM cash_entry WHERE z_id IS NULL AND register_id = {RegisterId})") == 0;
 
     public static readonly (string Key, string Text)[] CashierRights =
-        [("discount", "Give a discount"), ("price", "Change a price"), ("void", "Void a saved item or a whole sale"), ("refund", "Give a refund"), ("cash", "Put cash in or take it out"), ("drawer", "Open the drawer without a sale")];
+        [("discount", "Give a discount"), ("price", "Change a price"), ("void", "Void a saved item or a whole sale"), ("refund", "Give a refund"), ("cash", "Put cash in or take it out"), ("drawer", "Open the drawer without a sale"), ("close", "Close the day (Z report)"),
+         ("product", "Change a product: name, price, cost, barcode"), ("stock", "Save a stock paper, a count, or a payment to a supplier"), ("lists", "Change a customer, a supplier, a table, a unit or a void reason"),
+         ("money", "Add or change offers, price lists, tax rates and payment types"), ("reports", "See the dashboard and the reports"), ("settings", "Change the till's settings")];
 
-    /// <summary>Managers may do everything; what cashiers may do is set in Settings.</summary>
+    /// <summary>Managers may do everything; what cashiers may do is set in Settings. Adding a product, a customer or a supplier is free for everybody; deleting always asks for a manager and is not on this list.</summary>
     public bool May(string right) => CurrentUser.IsManager || Flag("cashier." + right);
 
     /// <summary>The manager whose PIN this is, for allowing one thing at a cashier's till.</summary>
@@ -245,8 +257,10 @@ public sealed partial class Shop
         t.Name = Need(t.Name, "Enter the table's name, for example Table 4.");
         if (t.Name.Length > 20) throw new ShopException("The name is too long.");
         NoTwin("dining_table", t.Id, t.Name, "There is already a table with this name.");
+        var (isNew, before) = (t.Id == 0, Was(t.Id, () => Tables(), x => x.Id));
         if (t.Id == 0) t.Id = _db.Insert("INSERT INTO dining_table (name) VALUES ($1)", t.Name);
         _db.Run("UPDATE dining_table SET name=$2, area=$3, enabled=$4 WHERE id=$1", t.Id, t.Name, t.Area.Trim(), t.Enabled);
+        Changed("Lists", "Table", isNew, before, t, Facts);
     }
 
     /// <summary>Those of the items that the kitchen makes: all but the groups switched off for it.</summary>

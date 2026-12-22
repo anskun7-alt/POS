@@ -312,5 +312,12 @@ public sealed class Db : IDisposable
             subtotal INTEGER NOT NULL, discount INTEGER NOT NULL, tax INTEGER NOT NULL, total INTEGER NOT NULL,
             user_name TEXT NOT NULL, created_at TEXT NOT NULL, sold_id INTEGER REFERENCES document(id), cancelled INTEGER NOT NULL DEFAULT 0);
         """,
+        // Who changed what in the office, and which manager allowed it at a cashier's till. Lines are only ever added.
+        """
+        CREATE TABLE audit_log (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, user_name TEXT NOT NULL, allowed_by TEXT NOT NULL DEFAULT '', area TEXT NOT NULL,
+            what TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', register_id INTEGER NOT NULL DEFAULT 1);
+        CREATE INDEX audit_log_at ON audit_log(created_at);
+        ALTER TABLE customer ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+        """,
     ];
 }

@@ -205,9 +205,11 @@ public sealed partial class Shop
         if (o.Kind == OfferKind.SetForPrice && o.Buy < 2) throw new ShopException("A set needs at least 2 pieces.");
         if (o.From is { } f && o.To is { } t && t.Date < f.Date) throw new ShopException("The last day is before the first one.");
         if ((o.Days & 127) == 0) throw new ShopException("Choose at least one day of the week.");
+        var (isNew, before) = (o.Id == 0, Was(o.Id, () => OfferList(), x => x.Id));
         if (o.Id == 0) o.Id = _db.Insert("INSERT INTO offer (name) VALUES ($1)", o.Name);
         _db.Run("UPDATE offer SET name=$2, kind=$3, value=$4, buy=$5, free=$6, product_id=$7, group_id=$8, starts=$9, ends=$10, days=$11, start_min=$12, end_min=$13, enabled=$14 WHERE id=$1",
             o.Id, o.Name, o.Kind, o.Value, o.Buy, o.Free, o.ProductId, o.ProductId == null ? o.GroupId : null, o.From?.ToString("yyyy-MM-dd") ?? "", o.To?.ToString("yyyy-MM-dd") ?? "", o.Days & 127, o.Start, o.End, o.Enabled);
+        if (_quiet == 0) Changed("Lists", "Offer", isNew, before, OfferList().First(x => x.Id == o.Id), Facts);
     }
 
     // ------------------------------------------------------------- price lists
@@ -227,10 +229,12 @@ public sealed partial class Shop
         NoTwin("price_list", l.Id, l.Name, "There is already a price list with this name.");
         if (l.Percent is < 0 or > 10000) throw new ShopException("The discount must be between 0 and 100%.");
         if (l.Prices.Values.Any(p => p < 0)) throw new ShopException("Prices cannot be below zero.");
+        var (isNew, before) = (l.Id == 0, Was(l.Id, () => PriceLists(), x => x.Id));
         if (l.Id == 0) l.Id = _db.Insert("INSERT INTO price_list (name) VALUES ($1)", l.Name);
         _db.Run("UPDATE price_list SET name=$2, percent=$3, enabled=$4 WHERE id=$1", l.Id, l.Name, l.Percent, l.Enabled);
         _db.Run("DELETE FROM price_list_item WHERE list_id = $1", l.Id);
         foreach (var (product, price) in l.Prices) _db.Run("INSERT INTO price_list_item (list_id, product_id, price) VALUES ($1,$2,$3)", l.Id, product, price);
+        Changed("Lists", "Price list", isNew, before, l, Facts);
         return 0;
     });
 

@@ -49,6 +49,7 @@ static class SupplierMoney
 
     public static async Task<bool> Pay(StockDocument d)
     {
+        if (!await Counter.Allowed("stock")) return false;
         var back = d.Left < 0;
         var amount = Ui.Box((Math.Abs(d.Left) / 100m).ToString("0.##"));
         amount.FontSize = 30; amount.FontWeight = FontWeights.Bold; amount.TextAlignment = TextAlignment.Right; amount.Height = 56;
@@ -65,6 +66,7 @@ static class SupplierMoney
     public static async Task<bool> Undo(StockDocument d)
     {
         var last = S.SupplierPayments(d.Id).Last(p => p.CanUndo);
+        if (!await Counter.Allowed("stock")) return false;
         if (!await Ui.Confirm("Take back a payment", $"{Ui.M(Math.Abs(last.Amount))} ({last.Name}) on {d.Number} was written by mistake?\n\n{(last.FromRegister ? "The register's cash is put right too. " : "")}Both lines stay on the list.", "Take it back", true)) return false;
         S.UndoSupplierPayment(d.Id);
         Ui.Main.Toast("Payment taken back");

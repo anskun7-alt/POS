@@ -21,11 +21,11 @@ public partial class MainWindow : Window
         PreviewKeyDown += Keys;
         PreviewTextInput += (_, e) => { _scanner.Text(e.Text); _quiet.Stop(); _quiet.Start(); Ui.Main.OnText(e); };
         // A scanner that sends no Enter after the code.
-        _quiet.Tick += (_, _) => { _quiet.Stop(); if (Ui.Main is { HasDialog: false, Current: SalePage } && _scanner.Silence() is { } code) Ui.Main.Scan(code); };
+        _quiet.Tick += (_, _) => { _quiet.Stop(); if (Ui.Main is { HasDialog: false, Current: SalePage } && _scanner.Silence() is { } code) Scanned(code); };
         Loaded += (_, _) => { if (!CustomerScreen.Apply(this)) Ui.Main.Toast("The customer screen is switched on, but Windows sees no second screen.", "Danger"); };
     }
 
-    bool Scanned(string code) { Ui.Main.ScanTook = _scanner.Took; return Ui.Main.Scan(code); }
+    bool Scanned(string code) { Ui.Main.ScanTook = _scanner.Took; if (_scanner.Joined) Ui.Main.BeganEarlier(); return Ui.Main.Scan(code); }
 
     void Keys(object sender, KeyEventArgs e)
     {

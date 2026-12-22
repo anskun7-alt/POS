@@ -54,8 +54,13 @@ public sealed partial class Shop
                 i.Discount.Kind, i.Discount.Value, i.Comment, i.Round, i.Time, i.State, i.VoidReason, i.Contains, i.BasePrice, i.PriceTyped);
     }
 
-    public List<OpenOrderInfo> OpenOrders() => _db.Query("SELECT o.id, g.name FROM pos_order o JOIN register g ON g.id = o.register_id ORDER BY o.created_at",
-        r => (Id: r.Long("id"), Register: r.Text("name"))).Select(x =>
+    public List<OpenOrderInfo> OpenOrders() => Held("ORDER BY o.created_at");
+
+    /// <summary>The sales that were put on hold last, without the one that is on the screen.</summary>
+    public List<OpenOrderInfo> LastHeld(int most, long except = 0) => Held("WHERE o.id <> $1 ORDER BY o.created_at DESC, o.id DESC LIMIT $2", except, most);
+
+    List<OpenOrderInfo> Held(string which, params object?[] args) => _db.Query("SELECT o.id, g.name FROM pos_order o JOIN register g ON g.id = o.register_id " + which,
+        r => (Id: r.Long("id"), Register: r.Text("name")), args).Select(x =>
     {
         var o = LoadOrder(x.Id);
         return new OpenOrderInfo
@@ -450,6 +455,7 @@ public sealed partial class Shop
             z.CreatedAt, z.UserName, JsonSerializer.Serialize(z), z.Number, RegisterId);
         foreach (var t in new[] { "document", "payment", "cash_entry" }) _db.Run($"UPDATE {t} SET z_id = $1 WHERE z_id IS NULL AND register_id = {RegisterId}", z.Id);
         if (Flag("order.resetOnClose")) Set($"order.counter.{RegisterId}", "0");
+        Note("Day", "Day closed", $"Z report {z.Number}");
         return z;
     });
 

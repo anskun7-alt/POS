@@ -29,6 +29,7 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        (string Text, bool Bad)? products = null;
         try
         {
             // One program for one shop: its name, logo and earlier data come from the file beside the program.
@@ -37,6 +38,13 @@ public partial class App : Application
             start?.CopyData(DataFile);
             Ui.Shop = new Shop(DataFile);
             if (start != null) Ui.Shop.SetUp(start, folder);
+            // Its product list too. A mistake in that file must never keep the shop closed: it is said, and the till opens.
+            try
+            {
+                if (start != null && Ui.Shop.AddStartProducts(start, folder) is (var added, var updated, var samples))
+                    products = ($"{start.Products}: {added} products added, {updated} updated" + (samples > 0 ? $". The {samples} sample products were taken off the list." : "."), false);
+            }
+            catch (ShopException x) { products = ($"{start!.Products} was not read. {x.Message}", true); }
         }
         catch (Exception x)
         {
@@ -49,6 +57,7 @@ public partial class App : Application
         MainWindow = new MainWindow();
         MainWindow.Show();
         if (Safeguard.Copy(false) is { } problem) Ui.Main.Toast(problem + " Choose another folder in Settings, Data & backup.", "Danger");
+        if (products is var (text, bad)) Ui.Main.Toast(text, bad ? "Danger" : "Success");
     }
 
     static int Check()
@@ -62,7 +71,7 @@ public partial class App : Application
             ApplyTheme("dark");
             var m = Ui.Main = new MainView();
             m.Start();
-            foreach (var page in new Page[] { new SettingsPage("General"), new ManagementPage("Dashboard"), new ManagementPage("Products"), new HelpPage(), new OpenSalesPage() })
+            foreach (var page in new Page[] { new SettingsPage("General"), new ManagementPage("Dashboard"), new ManagementPage("Products"), new ManagementPage("Audit trail"), new HelpPage(), new OpenSalesPage() })
             {
                 m.Show(page);
                 m.Measure(new(1366, 768));

@@ -57,21 +57,28 @@ public sealed partial class Shop : IDisposable
         ["receipt.width"] = "80", ["receipt.footer"] = "Thank you for your visit", ["theme"] = "dark",
         ["bar.search"] = "1", ["bar.customer"] = "1", ["bar.transfer"] = "1", ["bar.discount"] = "1",
         ["bar.price"] = "1", ["bar.comment"] = "1", ["bar.new"] = "1", ["bar.refund"] = "1",
-        ["layout.easy"] = "1", ["points.per"] = "100", ["points.worth"] = "100", ["scale.mark"] = "21", ["drawer.pin"] = "0",
-        ["cashier.discount"] = "1", ["cashier.price"] = "1", ["cashier.void"] = "1", ["cashier.refund"] = "1", ["cashier.cash"] = "1", ["cashier.drawer"] = "1",
+        ["layout.easy"] = "0", ["points.per"] = "100", ["points.worth"] = "100", ["scale.mark"] = "21", ["drawer.pin"] = "0",
+        ["cashier.discount"] = "1", ["cashier.price"] = "1", ["cashier.void"] = "1", ["cashier.refund"] = "1", ["cashier.cash"] = "1", ["cashier.drawer"] = "1", ["cashier.close"] = "1",
+        // Adding is free for a cashier. What changes something that is there already asks for a manager until the shop decides otherwise.
+        ["cashier.product"] = "0", ["cashier.stock"] = "0", ["cashier.lists"] = "0", ["cashier.money"] = "0", ["cashier.reports"] = "0", ["cashier.settings"] = "0",
     };
 
     public string Setting(string key) => _settings.TryGetValue(key, out var v) ? v : Defaults.GetValueOrDefault(key, "");
     public bool Flag(string key) => Setting(key) == "1";
     public int Number(string key) => int.TryParse(Setting(key), out var n) ? n : int.Parse(Defaults.GetValueOrDefault(key, "0"));
 
-    public void Set(string key, string value)
+    /// <param name="label">What the setting is called on the screen. With it, a change by somebody who is signed in goes into the audit trail.</param>
+    public void Set(string key, string value, string? label = null) => Set(key, value, label, v => v);
+
+    public void Set(string key, bool value, string? label = null) => Set(key, value ? "1" : "0", label, v => v == "1" ? "On" : "Off");
+
+    void Set(string key, string value, string? label, Func<string, string> shown)
     {
+        var was = Setting(key);
         _db.Run("INSERT INTO setting (key, value) VALUES ($1, $2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value);
         _settings[key] = value;
+        if (label != null && was != value && CurrentUser.Id != 0) Note("Settings", label, $"{Blank(shown(was))} → {Blank(shown(value))}");
     }
-
-    public void Set(string key, bool value) => Set(key, value ? "1" : "0");
 
     // Some things are a person's own taste: the layout, the quick buttons, the number pad. Until somebody chooses, the shop's own setting counts.
 
@@ -105,7 +112,7 @@ public sealed partial class Shop : IDisposable
         var s = Service;
         var next = type == ServiceType.DineIn ? s with { DineInOn = on } : s with { TakeawayOn = on };
         if (!next.TakeawayOn && !next.DineInOn) throw new ShopException("Keep at least one of takeaway and dine in on.");
-        Set(type == ServiceType.DineIn ? "service.dinein" : "service.takeaway", on);
+        Set(type == ServiceType.DineIn ? "service.dinein" : "service.takeaway", on, type == ServiceType.DineIn ? "Dine in" : "Takeaway");
     }
 
     public void Backup(string file)
@@ -163,6 +170,7 @@ public sealed partial class Shop : IDisposable
         return _db.InTransaction(() =>
         {
             NoTwin("user", u.Id, u.Name, "There is already a user with this name.");
+            var (isNew, before) = (u.Id == 0, Was(u.Id, () => Users(), x => x.Id));
             if (u.Id == 0) u.Id = _db.Insert("INSERT INTO user (name, level, enabled) VALUES ($1,$2,$3)", u.Name, u.Level, u.Enabled);
             else _db.Run("UPDATE user SET name=$2, level=$3, enabled=$4 WHERE id=$1", u.Id, u.Name, u.Level, u.Enabled);
             if (_db.Scalar("SELECT COUNT(*) FROM user WHERE level = 1 AND enabled = 1") == 0)
@@ -173,6 +181,9 @@ public sealed partial class Shop : IDisposable
                 _db.Run("UPDATE user SET pin_hash=$2, pin_salt=$3 WHERE id=$1", u.Id,
                     pin == "" ? "" : Convert.ToHexString(Hash(pin, salt)), pin == "" ? "" : Convert.ToHexString(salt));
             }
+            Changed("Users", "User", isNew, before, u, Facts);
+            // That the PIN changed is written down; the PIN itself never is.
+            if (pin != null && !(isNew && pin == "")) Note("Users", pin == "" ? "PIN taken off" : "PIN set", u.Name);
             if (CurrentUser.Id == u.Id) CurrentUser = u;
             return u.Id;
         });
@@ -188,8 +199,10 @@ public sealed partial class Shop : IDisposable
     {
         u.Name = Need(u.Name, "Enter the unit's name.");
         NoTwin("unit", u.Id, u.Name, "This unit is already on the list.");
+        var (isNew, before) = (u.Id == 0, Was(u.Id, () => Units(), x => x.Id));
         if (u.Id == 0) u.Id = _db.Insert("INSERT INTO unit (name, allow_fraction, enabled) VALUES ($1,$2,$3)", u.Name, u.AllowFraction, u.Enabled);
         else _db.Run("UPDATE unit SET name=$2, allow_fraction=$3, enabled=$4 WHERE id=$1", u.Id, u.Name, u.AllowFraction, u.Enabled);
+        Changed("Lists", "Unit", isNew, before, u, Facts);
     }
 
     public List<Tax> Taxes(bool enabledOnly = false) => _db.Query(
@@ -201,8 +214,10 @@ public sealed partial class Shop : IDisposable
         t.Name = Need(t.Name, "Enter the tax name.");
         if (t.Rate is < 0 or > 10000) throw new ShopException("The rate must be between 0 and 100%.");
         NoTwin("tax", t.Id, t.Name, "This tax is already on the list.");
+        var (isNew, before) = (t.Id == 0, Was(t.Id, () => Taxes(), x => x.Id));
         if (t.Id == 0) t.Id = _db.Insert("INSERT INTO tax (name, code, rate, enabled) VALUES ($1,$2,$3,$4)", t.Name, t.Code, t.Rate, t.Enabled);
         else _db.Run("UPDATE tax SET name=$2, code=$3, rate=$4, enabled=$5 WHERE id=$1", t.Id, t.Name, t.Code, t.Rate, t.Enabled);
+        Changed("Lists", "Tax rate", isNew, before, t, Facts);
     }
 
     public List<VoidReason> VoidReasons() =>
@@ -212,11 +227,17 @@ public sealed partial class Shop : IDisposable
     {
         v.Name = Need(v.Name, "Enter the reason.");
         NoTwin("void_reason", v.Id, v.Name, "This reason is already on the list.");
+        var (isNew, before) = (v.Id == 0, Was(v.Id, VoidReasons, x => x.Id));
         if (v.Id == 0) v.Id = _db.Insert("INSERT INTO void_reason (name) VALUES ($1)", v.Name);
         else _db.Run("UPDATE void_reason SET name=$2 WHERE id=$1", v.Id, v.Name);
+        Changed("Lists", "Void reason", isNew, before, v, Facts);
     }
 
-    public void DeleteVoidReason(VoidReason v) => _db.Run("DELETE FROM void_reason WHERE id = $1", v.Id);
+    public void DeleteVoidReason(VoidReason v)
+    {
+        _db.Run("DELETE FROM void_reason WHERE id = $1", v.Id);
+        Note("Lists", "Void reason deleted", v.Name);
+    }
 
     // ------------------------------------------------------------ payment types
 
@@ -239,6 +260,7 @@ public sealed partial class Shop : IDisposable
         _db.InTransaction(() =>
         {
             NoTwin("payment_type", p.Id, p.Name, "This payment type is already on the list.");
+            var (isNew, before) = (p.Id == 0, Was(p.Id, () => PaymentTypes(), x => x.Id));
             if (p.Quick) _db.Run("UPDATE payment_type SET quick = 0, shortcut = ''");
             p.Shortcut = p.Quick ? "F12" : "";
             if (p.Id == 0) p.Id = _db.Insert("INSERT INTO payment_type (name) VALUES ($1)", p.Name);
@@ -247,6 +269,7 @@ public sealed partial class Shop : IDisposable
                 p.CustomerRequired, p.ChangeAllowed, p.MarkAsPaid, p.Shortcut);
             if (_db.Scalar("SELECT COUNT(*) FROM payment_type WHERE enabled = 1 AND code <> 'POINTS'") == 0)
                 throw new ShopException("Keep at least one payment type switched on.");
+            Changed("Lists", "Payment type", isNew, before, p, Facts);
             return 0;
         });
     }
@@ -254,7 +277,7 @@ public sealed partial class Shop : IDisposable
     // --------------------------------------------------------------- customers
 
     public List<Customer> Customers(string search = "", bool enabledOnly = false) => _db.Query(
-        "SELECT * FROM customer WHERE (enabled = 1 OR $1 = 0) AND ($2 = '' OR name LIKE $3 ESCAPE '\\' OR phone LIKE $3 ESCAPE '\\' " +
+        "SELECT * FROM customer WHERE deleted = 0 AND (enabled = 1 OR $1 = 0) AND ($2 = '' OR name LIKE $3 ESCAPE '\\' OR phone LIKE $3 ESCAPE '\\' " +
         "OR code LIKE $3 ESCAPE '\\' OR ($2 <> '' AND card = $2) OR tax_number LIKE $3 ESCAPE '\\') ORDER BY name", ReadCustomer, enabledOnly, search.Trim(), Like(search));
 
     public Customer? CustomerById(long id) => _db.Query("SELECT * FROM customer WHERE id = $1", ReadCustomer, id).FirstOrDefault();
@@ -272,17 +295,31 @@ public sealed partial class Shop : IDisposable
         c.Name = Need(c.Name, "Enter the customer's name.");
         if (c.DiscountPercent is < 0 or > 10000) throw new ShopException("The discount must be between 0 and 100%.");
         if (!c.IsCustomer && !c.IsSupplier) throw new ShopException("Choose customer, supplier or both.");
-        if (c.Phone.Trim() != "" && _db.Scalar("SELECT COUNT(*) FROM customer WHERE phone = $1 AND id <> $2", c.Phone.Trim(), c.Id) > 0)
+        if (c.Phone.Trim() != "" && _db.Scalar("SELECT COUNT(*) FROM customer WHERE phone = $1 AND id <> $2 AND deleted = 0", c.Phone.Trim(), c.Id) > 0)
             throw new ShopException("Another customer already has this phone number.");
         c.Card = c.Card.Trim();
-        if (c.Card != "" && _db.Scalar("SELECT COUNT(*) FROM customer WHERE card = $1 AND id <> $2", c.Card, c.Id) > 0) throw new ShopException("Another customer already has this card.");
+        if (c.Card != "" && _db.Scalar("SELECT COUNT(*) FROM customer WHERE card = $1 AND id <> $2 AND deleted = 0", c.Card, c.Id) > 0) throw new ShopException("Another customer already has this card.");
         if (c.Card != "" && _db.Scalar("SELECT COUNT(*) FROM barcode WHERE value = $1", c.Card) > 0) throw new ShopException("This number is the barcode of a product.");
+        var (isNew, before) = (c.Id == 0, _quiet > 0 || c.Id == 0 ? null : CustomerById(c.Id));
         if (c.Id == 0) c.Id = _db.Insert("INSERT INTO customer (name) VALUES ($1)", c.Name);
         _db.Run("UPDATE customer SET code=$2, name=$3, tax_number=$4, phone=$5, email=$6, address=$7, discount=$8, tax_exempt=$9, " +
                 "is_customer=$10, is_supplier=$11, enabled=$12, price_list_id=$13, card=$14 WHERE id=$1", c.Id, c.Code.Trim(), c.Name, c.TaxNumber.Trim(), c.Phone.Trim(),
             c.Email.Trim(), c.Address.Trim(), c.DiscountPercent, c.TaxExempt, c.IsCustomer, c.IsSupplier, c.Enabled, c.PriceListId, c.Card);
+        if (_quiet == 0) Changed("Customers & suppliers", c.IsSupplier && !c.IsCustomer ? "Supplier" : "Customer", isNew, before, CustomerById(c.Id)!, Facts);
         return c.Id;
     }
+
+    /// <summary>The customer or supplier leaves every list; past bills and purchases keep them. Not while money is still owed, either way.</summary>
+    public void DeleteCustomer(Customer c) => _db.InTransaction(() =>
+    {
+        if (_db.Scalar("SELECT COUNT(*) FROM pos_order WHERE customer_id = $1", c.Id) > 0) throw new ShopException($"{c.Name} is on a sale that is still on hold. Finish that sale first.");
+        if (Unpaid().Where(d => d.CustomerId == c.Id).Sum(d => d.Owed) is > 0 and var owes) throw new ShopException($"{c.Name} still owes {Money.Format(owes)}. Settle that first.");
+        if (SupplierDocuments(c.Id).Sum(d => d.Left) is not 0 and var left) throw new ShopException(left > 0 ? $"You still owe {c.Name} {Money.Format(left)}. Settle that first." : $"{c.Name} still has to give back {Money.Format(-left)}. Settle that first.");
+        _db.Run("UPDATE customer SET deleted = 1, enabled = 0 WHERE id = $1", c.Id);
+        _db.Run("UPDATE product SET supplier_id = NULL WHERE supplier_id = $1", c.Id);
+        Note("Customers & suppliers", c.IsSupplier && !c.IsCustomer ? "Supplier deleted" : "Customer deleted", c.Phone == "" ? c.Name : $"{c.Name}, {c.Phone}");
+        return 0;
+    });
 
     // ---------------------------------------------------------- product groups
 
@@ -297,8 +334,10 @@ public sealed partial class Shop : IDisposable
             throw new ShopException("There is already a group with this name here.");
         for (var p = g.ParentId; p != null; p = all.FirstOrDefault(o => o.Id == p)?.ParentId)
             if (p == g.Id && g.Id != 0) throw new ShopException("A group cannot be inside itself.");
+        var (isNew, before) = (g.Id == 0, all.FirstOrDefault(o => o.Id == g.Id));
         if (g.Id == 0) g.Id = _db.Insert("INSERT INTO product_group (name, parent_id, color, kitchen) VALUES ($1,$2,$3,$4)", g.Name, g.ParentId, g.Color, g.Kitchen);
         else _db.Run("UPDATE product_group SET name=$2, parent_id=$3, color=$4, kitchen=$5 WHERE id=$1", g.Id, g.Name, g.ParentId, g.Color, g.Kitchen);
+        Changed("Products", "Group", isNew, before, g, x => Facts(x, all));
         return g.Id;
     }
 
@@ -308,6 +347,7 @@ public sealed partial class Shop : IDisposable
             || _db.Scalar("SELECT COUNT(*) FROM product_group WHERE parent_id = $1 AND deleted = 0", g.Id) > 0)
             throw new ShopException("This group is not empty. Move its products and groups out first.");
         _db.Run("UPDATE product_group SET deleted = 1 WHERE id = $1", g.Id);
+        Note("Products", "Group deleted", g.Name);
     }
 
     // ---------------------------------------------------------------- products
@@ -315,7 +355,36 @@ public sealed partial class Shop : IDisposable
     public List<Product> Products(bool enabledOnly = false) => ReadProducts("p.deleted = 0 AND (p.enabled = 1 OR $1 = 0)", enabledOnly);
 
     public Product? ProductByBarcode(string code) => ScanCode.Ways(code).Select(w =>
-        ReadProducts("p.deleted = 0 AND p.enabled = 1 AND p.id = (SELECT product_id FROM barcode WHERE value = $1 COLLATE NOCASE)", w).FirstOrDefault()).FirstOrDefault(p => p != null);
+        ReadProducts("p.deleted = 0 AND p.enabled = 1 AND p.id = (SELECT product_id FROM barcode WHERE value = $1 COLLATE NOCASE)", w).FirstOrDefault()).FirstOrDefault(p => p != null)
+        ?? (ScanCode.Bare(ScanCode.Clean(code)) is { } bare ? ReadProducts("p.deleted = 0 AND p.enabled = 1 AND p.id IN (SELECT product_id FROM barcode WHERE LTRIM(value, '0') = $1)", bare).FirstOrDefault() : null);
+
+    /// <summary>A product that is on the list already under nearly the same name: one letter more, less or different, and the same numbers in it.</summary>
+    public Product? SameName(string name)
+    {
+        static string Plain(string s) => string.Concat(s.Where(char.IsLetterOrDigit)).ToUpperInvariant();
+        static string Digits(string s) => string.Concat(s.Where(char.IsDigit));
+        static bool Near(string a, string b)
+        {
+            if (a == b) return true;
+            if (Math.Min(a.Length, b.Length) < 10 || Math.Abs(a.Length - b.Length) > 1 || Digits(a) != Digits(b)) return false;
+            var i = 0;
+            while (i < Math.Min(a.Length, b.Length) && a[i] == b[i]) i++;
+            return a.Length == b.Length ? a[(i + 1)..] == b[(i + 1)..] : a.Length > b.Length ? a[(i + 1)..] == b[i..] : a[i..] == b[(i + 1)..];
+        }
+        var mine = Plain(name);
+        if (mine == "") return null;
+        var all = Products().Select(p => (P: p, Name: Plain(p.Name))).ToList();
+        return all.FirstOrDefault(x => x.Name == mine).P ?? all.FirstOrDefault(x => Near(x.Name, mine)).P;
+    }
+
+    /// <summary>One more barcode on a product that is on the list already. Everything else about it stays as it is.</summary>
+    public void AddBarcode(long productId, string code)
+    {
+        var p = Products().FirstOrDefault(x => x.Id == productId) ?? throw new ShopException("This product is no longer on the list.");
+        if (code.Trim() == "" || p.AllBarcodes.Contains(code.Trim())) return;
+        p.Barcodes.Add(code.Trim());
+        SaveProduct(p);
+    }
 
     List<Product> ReadProducts(string where, params object?[] args)
     {
@@ -372,6 +441,7 @@ public sealed partial class Shop : IDisposable
         // 10 "Carton" must not silently become 10 "Piece".
         if (p.Id != 0 && _db.Scalar("SELECT COUNT(*) FROM product WHERE id = $1 AND unit_id IS NOT NULL AND unit_id IS NOT $2", p.Id, p.UnitId) > 0 && StockOf(p.Id) is not 0 and var left)
             throw new ShopException($"{Money.FormatQty(left)} are in stock in the old unit. Count this product to 0 first, change the unit, then count it again in the new one.");
+        var (isNew, before) = (p.Id == 0, _quiet > 0 || p.Id == 0 ? null : ReadProducts("p.id = $1", p.Id).FirstOrDefault());
         if (p.Id == 0)
             p.Id = _db.Insert("INSERT INTO product (name, price, created_at, updated_at) VALUES ($1,$2,$3,$3)", p.Name, p.Price, Now);
         _db.Run("UPDATE product SET name=$2, code=$3, group_id=$4, unit_id=$5, price=$6, cost=$7, tax_included=$8, price_change=$9, " +
@@ -393,6 +463,7 @@ public sealed partial class Shop : IDisposable
         foreach (var t in p.TaxIds.Distinct()) _db.Run("INSERT INTO product_tax (product_id, tax_id) VALUES ($1,$2)", p.Id, t);
         foreach (var c in p.Comments.Select(c => c.Trim()).Where(c => c != "").Distinct())
             _db.Run("INSERT INTO product_comment (product_id, text) VALUES ($1,$2)", p.Id, c);
+        if (_quiet == 0) Changed("Products", "Product", isNew, before, ReadProducts("p.id = $1", p.Id).First(), Facts);
         return p.Id;
     });
 
@@ -415,6 +486,7 @@ public sealed partial class Shop : IDisposable
     {
         if (UsedIn(p.Id) is { Length: > 0 } deal) throw new ShopException($"{p.Name} is inside the deal \"{deal}\". Take it out of the deal first.");
         _db.Run("UPDATE product SET deleted = 1, updated_at = $2 WHERE id = $1", p.Id, Now);
+        Note("Products", "Product deleted", $"{p.Name} (code {p.Code}) · sale price {Money.Format(p.Price)} · in stock {Money.FormatQty(p.IsService ? 0 : StockOf(p.Id))}");
         return _db.Run("DELETE FROM barcode WHERE product_id = $1", p.Id);
     });
 
@@ -433,13 +505,60 @@ public sealed partial class Shop : IDisposable
         }
     }
 
+    /// <summary>The goods to try the program with; see <see cref="AddSampleProducts"/>.</summary>
+    static readonly (string Group, string Color, (string Name, int Rs, int Cost, string Unit)[] Items)[] Samples =
+    [
+        ("Cold drinks", "#1F6F8B", [("Cola 345 ml", 80, 66, "Bottle"), ("Cola 1.5 litre", 180, 152, "Bottle"), ("Orange juice 200 ml", 60, 48, "Pack"), ("Mineral water 500 ml", 50, 36, "Bottle"), ("Energy drink", 220, 180, "Can")]),
+        ("Snacks", "#B5532A", [("Potato chips 40 g", 60, 48, "Pack"), ("Salted peanuts", 50, 38, "Pack"), ("Chocolate bar", 120, 96, "Piece"), ("Cream biscuits", 40, 32, "Pack"), ("Instant noodles", 70, 57, "Pack"), ("Toffee", 5, 4, "Piece")]),
+        ("Dairy", "#4C6FA5", [("Milk 1 litre", 290, 262, "Pack"), ("Yogurt 400 g", 180, 154, "Pack"), ("Eggs", 340, 310, "Dozen")]),
+        ("Grocery", "#4C7A3D", [("Basmati rice", 360, 310, "Kg"), ("Sugar", 150, 138, "Kg"), ("Cooking oil 1 litre", 560, 515, "Bottle"), ("Tea 190 g", 480, 432, "Pack"), ("Ghee 1 kg", 620, 560, "Pack"), ("Ghee 2.5 kg", 1500, 1380, "Can")]),
+        ("Household", "#7A5C1E", [("Dish soap", 110, 88, "Piece"), ("Tissue box", 160, 128, "Box"), ("Washing powder 1 kg", 520, 455, "Pack")]),
+    ];
+
+    const string SampleMark = "SAMPLE";
+
+    /// <summary>The sample goods that are still on the list as they came: on the sample purchase and never renamed.</summary>
+    public List<Product> SampleProducts()
+    {
+        var came = _db.Query("SELECT DISTINCT i.product_id AS id FROM stock_doc_item i JOIN stock_doc d ON d.id = i.doc_id WHERE d.reference = $1 AND d.kind = $2", r => r.Long("id"), SampleMark, StockKind.Purchase).ToHashSet();
+        if (came.Count == 0) return [];
+        var names = Samples.SelectMany(g => g.Items).Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return Products().Where(p => came.Contains(p.Id) && names.Contains(p.Name)).ToList();
+    }
+
+    /// <summary>
+    /// The shop's real goods have come: the sample ones leave every list, and so do their groups when nothing else is in them.
+    /// Bills and stock papers made with them stay as they are. One that the shop put inside a deal of its own stays.
+    /// </summary>
+    public int RemoveSampleProducts() => _db.InTransaction(() =>
+    {
+        var gone = SampleProducts().Where(p => UsedIn(p.Id) == "").ToList();
+        if (gone.Count == 0) return 0;
+        Quietly(() =>
+        {
+            gone.ForEach(DeleteProduct);
+            foreach (var g in Groups().Where(g => Samples.Any(s => s.Group.Equals(g.Name, StringComparison.OrdinalIgnoreCase))))
+                try { DeleteGroup(g); } catch (ShopException) { } // the shop keeps its own goods in it
+            return 0;
+        });
+        Note("Products", "Sample products taken off the list", $"{gone.Count} products");
+        return gone.Count;
+    });
+
     /// <summary>A few shelves of goods with barcodes and stock, to try the program with.</summary>
     public void AddSampleProducts() => _db.InTransaction(() =>
+    {
+        Quietly(AddSamples);
+        Note("Products", "Sample products added");
+        return 0;
+    });
+
+    int AddSamples()
     {
         if (_db.Scalar("SELECT COUNT(*) FROM product WHERE deleted = 0") > 0) throw new ShopException("There are products already.");
         var unit = Units().ToDictionary(u => u.Name, u => u.Id);
         var code = int.Parse(NextProductCode());
-        void Group(string name, string color, params (string Name, int Rs, int Cost, string Unit)[] items)
+        foreach (var (name, color, items) in Samples)
         {
             var g = Groups().FirstOrDefault(x => x.Name == name)?.Id ?? SaveGroup(new() { Name = name, Color = color });
             foreach (var i in items)
@@ -449,11 +568,6 @@ public sealed partial class Shop : IDisposable
                     Color = color, Barcodes = [NewBarcode()], LowStock = 5 * Money.One, UseDefaultQuantity = i.Unit != "Kg",
                 });
         }
-        Group("Cold drinks", "#1F6F8B", ("Cola 345 ml", 80, 66, "Bottle"), ("Cola 1.5 litre", 180, 152, "Bottle"), ("Orange juice 200 ml", 60, 48, "Pack"), ("Mineral water 500 ml", 50, 36, "Bottle"), ("Energy drink", 220, 180, "Can"));
-        Group("Snacks", "#B5532A", ("Potato chips 40 g", 60, 48, "Pack"), ("Salted peanuts", 50, 38, "Pack"), ("Chocolate bar", 120, 96, "Piece"), ("Cream biscuits", 40, 32, "Pack"), ("Instant noodles", 70, 57, "Pack"), ("Toffee", 5, 4, "Piece"));
-        Group("Dairy", "#4C6FA5", ("Milk 1 litre", 290, 262, "Pack"), ("Yogurt 400 g", 180, 154, "Pack"), ("Eggs", 340, 310, "Dozen"));
-        Group("Grocery", "#4C7A3D", ("Basmati rice", 360, 310, "Kg"), ("Sugar", 150, 138, "Kg"), ("Cooking oil 1 litre", 560, 515, "Bottle"), ("Tea 190 g", 480, 432, "Pack"), ("Ghee 1 kg", 620, 560, "Pack"), ("Ghee 2.5 kg", 1500, 1380, "Can"));
-        Group("Household", "#7A5C1E", ("Dish soap", 110, 88, "Piece"), ("Tissue box", 160, 128, "Box"), ("Washing powder 1 kg", 520, 455, "Pack"));
         // The same word, different sizes: that is why packs belong to a product.
         void Packs(string name, params (string Unit, int Size, int Rs)[] packs)
         {
@@ -467,9 +581,10 @@ public sealed partial class Shop : IDisposable
         Packs("Cola 345 ml", ("Tray", 12, 930), ("Carton", 24, 1840));
         var supplier = new Customer { Name = "Sample supplier", IsCustomer = false, IsSupplier = true };
         SaveCustomer(supplier);
-        SaveStock(StockKind.Purchase, Products().Select(p => new StockLine { Product = p, Qty = 24 * Money.One, Cost = p.Cost }).ToList(), supplier, "SAMPLE");
+        SaveStock(StockKind.Purchase, Products().Select(p => new StockLine { Product = p, Qty = 24 * Money.One, Cost = p.Cost }).ToList(), supplier, SampleMark);
         return 0;
-    });
+    }
+
     // ------------------------------------------------------------------ helpers
 
     static string Need(string? text, string message) =>

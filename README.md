@@ -44,13 +44,14 @@ wrong, please open an issue and it will be corrected.
 More languages, e-mail, several warehouses, fiscal printers, and finer rights for each user.
 
 ## What else is in it
-- **Three sale screens,** changed at any time with the Layout button: Simple, Classic (every button, the way Aronium users know it) and Product tiles. Each cashier has their own choice.
+- **Three sale screens,** changed at any time with the Layout button: Classic (every button, the way Aronium users know it; the till starts with it), Simple and Product tiles. Each cashier has their own choice, and is asked once if they are sure.
 - **Receipt numbers the shop chooses:** the date and a daily counter (`1712260001`), other ready patterns from a list, or your own. Only a manager can change it.
 - **A tour on the real screen** at the first start, and guides in the program (F1).
 - **Dashboard** for a day, week, month or year, each compared with the period before.
-- **On hold:** give a waiting sale a name, find it again, look inside, go on or take the money.
+- **On hold:** give a waiting sale a name, find it again, look inside, go on or take the money. The Simple screen shows the last one or two beside the sale.
 - **Scanner:** barcodes, QR and GS1 codes, weight labels, loyalty cards and receipts, wherever the cursor is.
-- **Number pad and on-screen keyboard** stay closed until somebody opens them.
+- **Number pad and on-screen keyboard** stay closed until somebody opens them. The keyboard has capitals, signs and cursor keys.
+- **A barcode nobody knows** asks which product it is: choose it from the list and the barcode is remembered, or add a new product with the barcode in it. Either way it goes on the sale.
 - **Selling:** scan or search, discounts, customers, hold a sale, split payments, credit, refunds, voids, cash in and out, end of day.
 - **Prices:** offers (percent off, fixed price, buy some get some free) with dates, hours and week days; price lists; loyalty points.
 - **Stock:** purchases, returns to suppliers, losses, counts, expiry dates, what to buy, and what came in and went out in any period.
@@ -59,7 +60,9 @@ More languages, e-mail, several warehouses, fiscal printers, and finer rights fo
 - **A4 invoices and quotations:** any bill as a full-page invoice or credit note; a quotation keeps its prices, takes nothing from stock, and goes back to the till when the customer comes back. Print, PDF or WhatsApp.
 - **Product pictures** on the tiles, kept in the shop's data so a backup carries them.
 - **Customers from Excel:** import and export as a .csv file; the same person is updated, not added twice.
-- **People:** manager and cashiers with a PIN; discounts, prices, voids, refunds and the drawer can each need the manager.
+- **People:** manager and cashiers with a PIN. A cashier may add products, customers and suppliers; what else they do alone is chosen one by one, and the rest asks for a manager's PIN at that moment. Deleting always does.
+- **Audit trail:** who changed what and when, before and after, and which manager allowed it. Lines are only ever added.
+- **Products from a file:** .csv in our own form, or the product list exported by Aronium as it is.
 - **Takeaway and dine in:** takeaway is on and dine in is off at first. The choice shows only when both are on. Tables come with dine in.
 - **Equipment:** receipt printer (80 and 58 mm), cash drawer, kitchen ticket, second screen for the customer, weight labels, price tags.
 - **Your shop's name and logo** on receipts (Management › My company).
@@ -90,7 +93,7 @@ Needs Windows 10 or 11 (64-bit) and the [.NET 10 SDK](https://dotnet.microsoft.c
 | One finished file, nothing to install | `publish.ps1` makes `CornerTill-ready\CornerTill.exe` and checks that it runs |
 | Pictures of every screen, with made-up data | `shots.ps1` |
 
-A file `shop.json` beside the program sets it up for one shop at the first start: `{ "name": "…", "branch": "…", "address": "…", "phone": "…", "manager": "…", "logo": "logo.png", "billFormat": "ddmmyy0000" }`. Everything in it can be changed later in the program.
+A file `shop.json` beside the program sets it up for one shop at the first start: `{ "name": "…", "branch": "…", "address": "…", "phone": "…", "manager": "…", "logo": "logo.png", "billFormat": "ddmmyy0000", "products": "products.csv" }`. Everything in it can be changed later in the program. The products file is read once; the sample products make way for it.
 
 At the first start there is a manager without a PIN. Set one in Management › Users & security.
 

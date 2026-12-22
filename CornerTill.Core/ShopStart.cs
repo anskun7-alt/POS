@@ -20,6 +20,8 @@ public class ShopStart
     public string Logo { get; set; } = "";
     /// <summary>Data of an earlier program to go on with, copied when this one has none yet.</summary>
     public string StartFrom { get; set; } = "";
+    /// <summary>The shop's product list, a .csv file beside this one; see <see cref="Shop.AddStartProducts"/>.</summary>
+    public string Products { get; set; } = "";
 
     public const string FileName = "shop.json";
 
@@ -74,5 +76,27 @@ public sealed partial class Shop
         if (s.Manager != "" && Users().FirstOrDefault(u => u.IsManager && u.Name == OwnerName) is { } boss) { boss.Name = s.Manager; SaveUser(boss, null); }
         Set("shop.setup", s.Name);
         return true;
+    }
+
+    /// <summary>
+    /// Reads the shop's product file, once for each version of the file. The sample goods make way for it; products that are
+    /// here already (same code or barcode) are updated, never added twice. All or nothing. Null when there was nothing to read.
+    /// </summary>
+    public (int Added, int Updated, int Samples)? AddStartProducts(ShopStart s, string folder)
+    {
+        var file = s.Products == "" ? "" : Path.Combine(folder, s.Products);
+        if (file == "" || !File.Exists(file)) return null;
+        byte[] bytes;
+        try { bytes = File.ReadAllBytes(file); } catch (IOException) { throw new ShopException("The file could not be read. Is it open in Excel?"); }
+        var mark = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        if (Setting("shop.products") == mark) return null;
+        var done = _db.InTransaction(() =>
+        {
+            var samples = RemoveSampleProducts();
+            var (added, updated) = ImportProducts(ParseCsv(System.Text.Encoding.UTF8.GetString(bytes)));
+            return (added, updated, samples);
+        });
+        Set("shop.products", mark);
+        return done;
     }
 }

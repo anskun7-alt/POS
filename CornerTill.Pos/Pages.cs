@@ -152,6 +152,7 @@ class EndOfDayPage : Page
 
     async Task Close()
     {
+        if (!await Counter.Allowed("close")) return;
         if (!await Ui.Confirm("Close register", "The day so far becomes a Z report and counting starts again from zero.", "Close register")) return;
         var z = S.CloseDay();
         Build();
@@ -160,10 +161,40 @@ class EndOfDayPage : Page
     }
 }
 
+/// <summary>
+/// A cashier may open the settings, look at everything, and change what is theirs to choose: the colours and the printers.
+/// The rest opens with a manager's PIN, or without one when the shop gives cashiers that right. Who may do what (Cashiers) and
+/// the backups are a manager's in any case. Every change is written into the audit trail.
+/// </summary>
 class SettingsPage : Page
 {
     static Shop S => Ui.Shop;
     readonly ContentControl _body = new() { Focusable = false };
+
+    /// <summary>A manager typed their PIN on this screen. It is over when the settings are left.</summary>
+    static bool _open;
+    public static void Lock() => _open = false;
+    static bool Boss => S.CurrentUser.IsManager || _open;
+    static T Free<T>(T e) where T : FrameworkElement { e.Tag = "free"; return e; }
+
+    FrameworkElement Tab(string name, Func<FrameworkElement> make)
+    {
+        var made = make();
+        if (name is "Cashiers" or "Data & backup" ? Boss : Boss || S.May("settings")) return made;
+        // Everything can be read; only what is marked free can be touched.
+        if (made is Panel all) foreach (var x in all.Children.OfType<FrameworkElement>()) if (x is not TextBlock && x.Tag as string != "free") x.IsEnabled = false;
+        var open = Ui.B(Ui.Label(Glyph.Unlock, "Unlock with a manager's PIN", 14), () => Ui.Go(async () =>
+        {
+            if (!await Counter.Manager("Change the till's settings", true)) return;
+            _open = true;
+            _body.Content = Tab(name, make).Margin(25, 15, 25, 25);
+        }), "Solid");
+        (open.Height, open.Padding) = (42, new(18, 0, 18, 0));
+        var note = Ui.Panel(Ui.Grid("", "auto,*,auto", Ui.Icon(Glyph.Lock, 20, "FgDim").Margin(0, 0, 14, 0),
+            Ui.T(name == "Cashiers" ? "What a cashier may do is decided by a manager." : name == "Data & backup" ? "You can save a backup copy. The rest is a manager's." : "You can look, and choose the colours and the printers. For the rest a manager types their PIN.", 14, wrap: true).At(0, 1), open.Margin(14, 0, 0, 0).At(0, 2)), "BgDark", pad: 14);
+        note.CornerRadius = new(8);
+        return Ui.Col(note.Margin(0, 0, 0, 6), made);
+    }
 
     public SettingsPage() : this("General") { }
 
@@ -174,7 +205,7 @@ class SettingsPage : Page
                  { ("General", Glyph.Settings, General), ("Order & payment", Glyph.Cash, OrderPayment), ("Cashiers", Glyph.Person, Cashiers), ("Stock", Glyph.Box, Stock), ("Receipt & printer", Glyph.Print, Paper), ("Drawer & screens", Glyph.Full, Devices), ("Loyalty points", Glyph.Star, Loyalty), ("Data & backup", Glyph.Save, Data) })
         {
             var r = new RadioButton { Content = Ui.Label(glyph, name, 14), GroupName = "settings", Style = (Style)Application.Current.Resources["SideTab"] };
-            r.Checked += (_, _) => _body.Content = make().Margin(25, 15, 25, 25);
+            r.Checked += (_, _) => _body.Content = Tab(name, make).Margin(25, 15, 25, 25);
             tabs.Children.Add(r);
             if (name == start) r.IsChecked = true;
         }
@@ -184,34 +215,64 @@ class SettingsPage : Page
     }
 
     static FrameworkElement H(string t) => Ui.T(t, 17, true).Margin(0, 18, 0, 6);
-    static CheckBox Flag(string text, string key) => Ui.Switch(text, S.Flag(key), on => S.Set(key, on));
+    static CheckBox Flag(string text, string key) => Ui.Switch(text, S.Flag(key), on => S.Set(key, on, text));
 
-    static ComboBox Choice(string key, params (string Value, string Text)[] items)
+    /// <summary>A setting that is typed. It is kept with each key, so leaving the page any way does not lose it; the audit trail gets one line, when the box is left.</summary>
+    /// <param name="read">What is typed as it is stored; null = not usable, and the last good value comes back.</param>
+    static TextBox Typed(string key, string label, string now, double width, Func<string, string?> read, string wrong = "")
+    {
+        var b = Ui.Box(now, "", width);
+        b.TextChanged += (_, _) => { if (read(b.Text) is { } v && v != S.Setting(key)) S.Set(key, v); };
+        var good = now;
+        void Left()
+        {
+            var said = read(b.Text) != null;
+            if (!said)
+            {
+                // Half a number ("" after "12") can have been kept on the way: what was there before is kept again.
+                if (read(good) is { } old) S.Set(key, old);
+                b.Text = good;
+                if (wrong != "") Ui.Main.Toast(wrong, "Danger");
+            }
+            else if (b.Text != good) { S.Note("Settings", label, $"{good} → {b.Text}"); good = b.Text; }
+        }
+        b.LostFocus += (_, _) => Left();
+        b.Unloaded += (_, _) => Left();
+        return b;
+    }
+
+    /// <param name="label">What it is called in the audit trail.</param>
+    static ComboBox Choice(string key, string label, params (string Value, string Text)[] items)
     {
         var c = new ComboBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left, ItemsSource = items.Select(i => i.Text).ToList(), SelectedIndex = Math.Max(0, Array.FindIndex(items, i => i.Value == S.Setting(key))) };
-        c.SelectionChanged += (_, _) => S.Set(key, items[c.SelectedIndex].Value);
+        var was = c.SelectedIndex;
+        c.SelectionChanged += (_, _) =>
+        {
+            S.Set(key, items[c.SelectedIndex].Value);
+            S.Note("Settings", label, $"{items[was].Text} → {items[c.SelectedIndex].Text}");
+            was = c.SelectedIndex;
+        };
         return c;
     }
 
     static FrameworkElement General()
     {
-        var theme = Choice("theme", ("dark", "Dark"), ("light", "Light"));
+        var theme = Choice("theme", "Colour scheme", ("dark", "Dark"), ("light", "Light"));
         theme.SelectionChanged += (_, _) => { App.ApplyTheme(S.Setting("theme")); Ui.Main.Show(new SettingsPage()); };
         static string[] Range(int a, int b) => Enumerable.Range(a, b - a + 1).Select(n => n.ToString()).ToArray();
         var layout = new ComboBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left, ItemsSource = LayoutChoice.All.Select(x => x.Name).ToList(), SelectedIndex = Array.FindIndex(LayoutChoice.All, x => x.Key == S.Layout) };
-        layout.SelectionChanged += (_, _) => { S.SetForAll("layout", LayoutChoice.All[layout.SelectedIndex].Key); Ui.Main.Toast("Every cashier now starts with this screen"); };
+        layout.SelectionChanged += (_, _) => Ui.Go(() => LayoutChoice.ForAll(layout));
         var till = Ui.Pick(S.Registers(true), r => r.IsThis);
         till.SelectionChanged += (_, _) => { if (!Ui.Try(() => S.UseRegister((Register)till.SelectedItem))) Ui.Main.Show(new SettingsPage()); };
-        return Ui.Col(H("Register"), Ui.Field("This computer is", till), Ui.T("New registers are added under Management › Registers.", 13, false, "FgDim").Margin(0, 6, 0, 0), H("Look"), Ui.Field("Colour scheme", theme),
+        return Ui.Col(H("Register"), Ui.Field("This computer is", till), Ui.T("New registers are added under Management › Registers.", 13, false, "FgDim").Margin(0, 6, 0, 0), H("Look"), Free(Ui.Field("Colour scheme", theme)),
             Ui.Field("Sale screen for everybody (each cashier can change their own with the Layout button)", layout), Flag("Ask who it is for when a sale is put on hold", "hold.ask"),
-            H("Size of the product tiles (Product tiles layout)"), Ui.Row(Ui.Field("Columns", Choice("grid.columns", Range(3, 8).Select(x => (x, x)).ToArray())).Margin(0, 0, 20, 0), Ui.Field("Rows", Choice("grid.rows", Range(3, 8).Select(x => (x, x)).ToArray()))),
+            H("Size of the product tiles (Product tiles layout)"), Ui.Row(Ui.Field("Columns", Choice("grid.columns", "Product tiles: columns", Range(3, 8).Select(x => (x, x)).ToArray())).Margin(0, 0, 20, 0), Ui.Field("Rows", Choice("grid.rows", "Product tiles: rows", Range(3, 8).Select(x => (x, x)).ToArray()))),
             H("Buttons on the top bar (Product tiles layout)"), Flag("Search", "bar.search"), Flag("Customer", "bar.customer"), Flag("Discount", "bar.discount"), Flag("Price", "bar.price"), Flag("Comment", "bar.comment"), Flag("Transfer", "bar.transfer"), Flag("New sale", "bar.new"), Flag("Refund", "bar.refund"));
     }
 
     static FrameworkElement OrderPayment()
     {
-        var qty = Ui.Box(S.Setting("order.defaultQty"), "", 120);
-        qty.LostFocus += (_, _) => { if (Money.TryParseQty(qty.Text, out var q) && q > 0) S.Set("order.defaultQty", Ui.Q(q).Replace(",", "")); else qty.Text = S.Setting("order.defaultQty"); };
+        var qty = Typed("order.defaultQty", "Default quantity", S.Setting("order.defaultQty"), 120, t => Money.TryParseQty(t, out var q) && q > 0 ? Ui.Q(q).Replace(",", "") : null, "Enter a number above zero.");
         return Ui.Col(H("Service"),
             Ui.Switch("Takeaway", S.Service.TakeawayOn, on => S.SetService(ServiceType.Takeaway, on)), Ui.Switch("Dine in", S.Service.DineInOn, on => S.SetService(ServiceType.DineIn, on)),
             Ui.T("The choice is shown on the sale screen only when both are on.", 13, false, "FgDim"),
@@ -224,6 +285,7 @@ class SettingsPage : Page
     {
         var col = Ui.Col(H("A cashier may, without asking"));
         foreach (var (key, text) in Shop.CashierRights) col.Children.Add(Flag(text, "cashier." + key));
+        col.Children.Add(Ui.T("Adding a product, a customer or a supplier is always free. Deleting anything always needs a manager's PIN, and so do the users, the registers, the company and the audit trail.", 13, false, "FgDim", true).Margin(0, 10, 0, 0));
         col.Children.Add(Ui.T("When one is off, the till asks for a manager's PIN at that moment. A manager needs a PIN for this: Management, Users & security.", 13, false, "FgDim", true).Margin(0, 8, 0, 0));
         return col;
     }
@@ -233,18 +295,17 @@ class SettingsPage : Page
         var average = Flag("Average it with the cost of what was still in stock", "stock.averageCost");
         average.IsEnabled = S.Flag("stock.updateCost");
         var newest = Ui.Switch("A purchase changes the product's cost", S.Flag("stock.updateCost"), on => { S.Set("stock.updateCost", on); average.IsEnabled = on; });
-        var mark = Ui.Box(S.Setting("scale.mark"), "", 120);
-        mark.LostFocus += (_, _) => { if (mark.Text.Trim() is { Length: 2 } m && m.All(char.IsAsciiDigit)) S.Set("scale.mark", m); else mark.Text = S.Setting("scale.mark"); };
+        var mark = Typed("scale.mark", "The scale label starts with", S.Setting("scale.mark"), 120, t => t.Trim() is { Length: 2 } m && m.All(char.IsAsciiDigit) ? m : null, "Enter 2 digits.");
         return Ui.Col(H("Stock"), Flag("Prevent negative inventory (cannot sell more than is in stock)", "stock.prevent"), newest, average.Margin(26, 0, 0, 0),
             H("Labels from a scale"), Flag("Read the weight from a scale's barcode label", "scale.on"), Ui.Field("The label starts with", mark),
             Ui.T("The label must hold: these 2 digits, 5 digits for the product's code, 5 digits for the weight in grams, 1 check digit. The product needs a unit that is sold in parts, like Kg.", 13, false, "FgDim", true).Margin(0, 6, 0, 0));
     }
 
-    static ComboBox PrinterChoice(string key, string none)
+    static ComboBox PrinterChoice(string key, string none, string label)
     {
         var names = Printer.Names();
         var c = new ComboBox { Width = 420, HorizontalAlignment = HorizontalAlignment.Left, ItemsSource = names.Prepend(none).ToList(), SelectedIndex = names.IndexOf(S.Setting(key)) + 1 };
-        c.SelectionChanged += (_, _) => S.Set(key, c.SelectedIndex <= 0 ? "" : names[c.SelectedIndex - 1]);
+        c.SelectionChanged += (_, _) => S.Set(key, c.SelectedIndex <= 0 ? "" : names[c.SelectedIndex - 1], label);
         return c;
     }
 
@@ -254,30 +315,25 @@ class SettingsPage : Page
         test.HorizontalAlignment = HorizontalAlignment.Left; test.Height = 38;
         return Ui.Col(H("Cash drawer"), Flag("A cash drawer is connected to the receipt printer", "drawer.on"),
             Ui.T("It opens after a cash sale, a cash refund and cash in / out. \"Open drawer\" under More opens it without a sale, and every such opening is written down (Reporting).", 13, false, "FgDim", true),
-            Ui.Field("Plug of the drawer (try the other one if it stays shut)", Choice("drawer.pin", ("0", "First (most printers)"), ("1", "Second"))), test.Margin(0, 10, 0, 0),
+            Ui.Field("Plug of the drawer (try the other one if it stays shut)", Choice("drawer.pin", "Plug of the drawer", ("0", "First (most printers)"), ("1", "Second"))), test.Margin(0, 10, 0, 0),
             H("Screen for the customer"), Ui.Switch("Show the sale on a second screen", S.Flag("device.customerScreen"), on =>
             {
                 S.Set("device.customerScreen", on);
-                if (CustomerScreen.Apply(Window.GetWindow(Ui.Main))) { CustomerScreen.Show(Ui.Order); return; }
+                if (CustomerScreen.Apply(Window.GetWindow(Ui.Main))) { CustomerScreen.Show(Ui.Order); S.Note("Settings", "Show the sale on a second screen", on ? "Off → On" : "On → Off"); return; }
                 S.Set("device.customerScreen", false);
                 throw new ShopException("Windows sees only one screen. Connect the second one and choose Extend in the Windows display settings.");
             }),
             Ui.T("The customer sees the items, the total and the change, and the running offers while nothing is being sold.", 13, false, "FgDim", true),
-            H("Kitchen"), Ui.Field("Kitchen printer", PrinterChoice("kitchen.printer", "No kitchen printer")),
+            H("Kitchen"), Free(Ui.Field("Kitchen printer", PrinterChoice("kitchen.printer", "No kitchen printer", "Kitchen printer"))),
             Ui.T("New items are printed there without prices when a sale is put on hold or paid. Groups the kitchen does not make are switched off under Management, Products, Edit group.", 13, false, "FgDim", true).Margin(0, 6, 0, 0));
     }
 
     static FrameworkElement Loyalty()
     {
-        TextBox Whole(string key, Func<string, string?> read, string now)
-        {
-            var b = Ui.Box(now, "", 140);
-            b.LostFocus += (_, _) => { if (read(b.Text) is { } v) S.Set(key, v); else { b.Text = now; Ui.Main.Toast("Enter a number above zero.", "Danger"); } };
-            return b;
-        }
+        static TextBox Whole(string key, Func<string, string?> read, string now, string label) => Typed(key, label, now, 140, read, "Enter a number above zero.");
         var rs = S.Setting("shop.currency");
-        var per = Whole("points.per", t => int.TryParse(t.Trim(), out var n) && n > 0 ? n.ToString() : null, S.Setting("points.per"));
-        var worth = Whole("points.worth", t => Money.TryParse(t, out var v) && v is > 0 and < int.MaxValue ? v.ToString() : null, (S.Number("points.worth") / 100m).ToString("0.##"));
+        var per = Whole("points.per", t => int.TryParse(t.Trim(), out var n) && n > 0 ? n.ToString() : null, S.Setting("points.per"), "One point for every amount spent");
+        var worth = Whole("points.worth", t => Money.TryParse(t, out var v) && v is > 0 and < int.MaxValue ? v.ToString() : null, (S.Number("points.worth") / 100m).ToString("0.##"), "One point pays for");
         return Ui.Col(H("Loyalty points"), Flag("Give customers points", "points.on"),
             Ui.Field($"One point for every ({rs} spent)", per), Ui.Field($"One point pays for ({rs})", worth),
             Ui.T("Points are counted when a customer is chosen on the sale, or their card is scanned. They can pay with \"Loyalty points\" on the payment screen. A refund takes the points back. The card's number is kept on the customer (Customers & suppliers).", 13, false, "FgDim", true).Margin(0, 10, 0, 0));
@@ -285,10 +341,9 @@ class SettingsPage : Page
 
     static FrameworkElement Paper()
     {
-        var printer = PrinterChoice("receipt.printer", "Ask the first time");
-        var foot = Ui.Box(S.Setting("receipt.footer"), "", 420);
-        foot.TextChanged += (_, _) => S.Set("receipt.footer", foot.Text);
-        return Ui.Col(H("Printer"), Ui.Field("Receipt printer", printer), Ui.Field("Paper width", Choice("receipt.width", ("80", "80 mm"), ("58", "58 mm"))),
+        var printer = PrinterChoice("receipt.printer", "Ask the first time", "Receipt printer");
+        var foot = Typed("receipt.footer", "Last line of the receipt", S.Setting("receipt.footer"), 420, t => t);
+        return Ui.Col(H("Printer"), Free(Ui.Field("Receipt printer", printer)), Free(Ui.Field("Paper width", Choice("receipt.width", "Paper width", ("80", "80 mm"), ("58", "58 mm")))),
             H("Receipt numbers"), BillFormatChoice.Setting(), H("Receipt"), Flag("Show the receipt window after each sale", "receipt.ask"), Flag("Barcode at the foot of the receipt (scan it for a refund)", "receipt.barcode"),
             H("Second copy for the shop to keep"), Flag("For a refund (the customer signs it)", "receipt.shopCopy.refund"), Flag("For a sale on credit (the customer signs it)", "receipt.shopCopy.credit"), Flag("For every other sale", "receipt.shopCopy.sale"),
             H("Text"), Ui.Field("Last line of the receipt", foot),
@@ -325,9 +380,11 @@ class SettingsPage : Page
             var d = new SaveFileDialog { FileName = $"CornerTill backup {S.Now:dd-MM-yyyy HHmm}.db", Filter = "CornerTill backup (*.db)|*.db", OverwritePrompt = false };
             if (d.ShowDialog() != true) return;
             S.Backup(d.FileName);
+            S.Note("Data", "Backup copy saved", d.FileName);
             Ui.Main.Toast("Backup saved: " + d.FileName);
         });
         copy.HorizontalAlignment = HorizontalAlignment.Left; copy.Height = 44;
+        Free(copy);
         var back = Ui.B(Ui.Label(Glyph.Refresh, "Bring back a backup", 14), () => Ui.Go(Restore));
         back.HorizontalAlignment = HorizontalAlignment.Left; back.Height = 44;
         var folder = Ui.T("", 14, true, null, true);
@@ -340,6 +397,7 @@ class SettingsPage : Page
             var was = S.Setting("backup.folder");
             S.Set("backup.folder", d.FolderName);
             if (Safeguard.Copy(true) is { } no) { S.Set("backup.folder", was); throw new ShopException(no); }
+            S.Note("Settings", "Folder for the daily copies", $"{(was == "" ? "(the usual one)" : was)} → {d.FolderName}");
             Say();
             Ui.Main.Toast("Copy made in " + d.FolderName);
         });

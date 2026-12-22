@@ -73,7 +73,14 @@ class MainView : UserControl
     /// <summary>Products and settings may have changed meanwhile, so the screen is made afresh.</summary>
     public void ToSale() => Show(Sale = new SalePage());
 
-    public void Show(Page p) { InPlace.Open?.Close(true); CloseMenu(); _page.Content = p; }
+    public void Show(Page p)
+    {
+        InPlace.Open?.Close(true);
+        CloseMenu();
+        // What a manager allowed was for the screen it was typed on. The settings are made afresh when the look changes, and stay open.
+        if (p is not SettingsPage) { Counter.Release(); SettingsPage.Lock(); }
+        _page.Content = p;
+    }
 
     public void ToggleKeyboard() => _keys.Visibility = _keys.IsVisible ? Visibility.Collapsed : Visibility.Visible;
 
@@ -164,6 +171,7 @@ class MainView : UserControl
         _dialogs.Children.Remove(s.Root);
         s.Before?.Focus();
         s.Done.TrySetResult(result);
+        if (_open.Count == 0) Counter.EndWhenDone();
     }
 
     /// <summary>The main button of the dialog that was just opened, so it can stay off until there is something to do.</summary>
@@ -201,7 +209,11 @@ class MainView : UserControl
     (TextBox Box, string Text, int Caret)? _before;
 
     /// <summary>What stood in the box before a scanner may have typed into it.</summary>
-    public void Remember() => _before = Keyboard.FocusedElement is TextBox b ? (b, b.Text, b.CaretIndex) : null;
+    public void Remember() { _earlier = _before; _before = Keyboard.FocusedElement is TextBox b ? (b, b.Text, b.CaretIndex) : null; }
+    (TextBox Box, string Text, int Caret)? _earlier;
+
+    /// <summary>The scanner paused after its first digits: they are part of the code and leave the box too.</summary>
+    public void BeganEarlier() => _before = _earlier ?? _before;
 
     void PutBack()
     {
@@ -261,7 +273,9 @@ class MenuPanel : UserControl
     {
         var m = Ui.Main;
         var list = new StackPanel();
-        if (Ui.Shop.CurrentUser.IsManager) { list.Children.Add(Item(Glyph.Box, "Management", () => m.Show(new ManagementPage()))); list.Children.Add(Ui.Line().Margin(0, 5, 0, 5)); }
+        // A cashier works in Management too: adding is free there, a change asks for a manager where the shop wants it, a delete always.
+        list.Children.Add(Item(Glyph.Box, "Management", () => m.Show(new ManagementPage())));
+        list.Children.Add(Ui.Line().Margin(0, 5, 0, 5));
         list.Children.Add(Item(Glyph.History, "View sales history", () => m.Show(new HistoryPage())));
         list.Children.Add(Item(Glyph.Doc, "Sales on hold  (F5)", () => m.Show(new OpenSalesPage())));
         list.Children.Add(Item(Glyph.Cash, "Cash In / Out", () => { m.CloseMenu(); Ui.Go(Dialogs.CashInOut); }));
@@ -285,7 +299,7 @@ class MenuPanel : UserControl
         var day = Ui.T(Ui.Shop.Now.ToString("dd-MM-yyyy") + (Ui.Shop.ManyRegisters ? "  ·  " + Ui.Shop.Register.Name : ""), 18, true, "FgDim");
         day.HorizontalAlignment = HorizontalAlignment.Center;
         var foot = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new(15) };
-        foot.Children.Add(Foot(Glyph.Settings, "Settings", () => { if (!Ui.Shop.CurrentUser.IsManager) throw new ShopException("Only a manager can open the settings."); m.Show(new SettingsPage()); }));
+        foot.Children.Add(Foot(Glyph.Settings, "Settings", () => m.Show(new SettingsPage())));
         // Says what one touch does now: the window is read each time the menu opens.
         var full = (Window.GetWindow(m) as MainWindow)?.IsFullScreen == true;
         foot.Children.Add(Foot(full ? Glyph.Window : Glyph.Full, full ? "Exit full screen" : "Full screen", () => { m.CloseMenu(); (Window.GetWindow(m) as MainWindow)?.ToggleFullScreen(); }));

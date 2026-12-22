@@ -9,7 +9,8 @@
 | The customer went away | Press **Hold** (`F9`) if they will come back, or **More**, **Cancel sale** |
 | The keyboard is broken | Press **Keyboard** at the top, and **Number pad** in the windows |
 | The scanner does not work | `F1`, **Test the scanner**, and the guide **Barcode and QR scanner** |
-| A button asks for the manager | A manager types their PIN. What cashiers may do alone is in Settings, **Cashiers**. |
+| A button asks for the manager | A manager types their PIN. What cashiers may do alone is in Settings, **Cashiers**. A delete always needs a manager. |
+| Something was changed and nobody knows by whom | Management, **Audit trail** |
 | The stock is wrong | Management, Stock, **Quick inventory**: type what is really there |
 | The power went off in the middle of a sale | Start the till again. The sale is back on the screen. |
 | The computer shows the wrong date | Put it right in Windows first. The till warns you, because receipts go by the date. An old computer needs a new battery inside. |

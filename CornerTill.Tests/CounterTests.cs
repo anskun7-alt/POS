@@ -43,6 +43,85 @@ public partial class ShopTests
     }
 
     [Fact]
+    public void A_product_that_was_listed_without_its_barcode_learns_it_once()
+    {
+        var (rusk, cola) = (P("Dawn rusk", 140), P("Cola", 130));
+        rusk.LowStock = 5 * Money.One; rusk.Comments = ["Fresh"]; _s.SaveProduct(rusk);
+        _s.SaveStock(StockKind.InventoryCount, [new() { Product = rusk, Qty = 7 * Money.One }]);
+        cola.Barcodes = ["8961000123453"]; _s.SaveProduct(cola);
+        var count = _s.Products().Count;
+        Assert.Null(ScanCode.Find(_s.Products(true), "8964000123457"));
+        _s.AddBarcode(rusk.Id, "8964000123457");
+        _s.AddBarcode(rusk.Id, "8964000123457"); // twice is once
+        var now = ScanCode.Find(_s.Products(true), "8964000123457")!.Value.Product;
+        Assert.Equal((rusk.Id, 1, 5 * Money.One, "Fresh", 7 * Money.One, count), (now.Id, now.Barcodes.Count, now.LowStock, now.Comments.Single(), _s.StockOf(now.Id), _s.Products().Count));
+        Assert.Throws<ShopException>(() => _s.AddBarcode(rusk.Id, "8961000123453")); // that one is the cola's
+    }
+
+    [Fact]
+    public void Lost_zeros_are_forgiven_and_half_a_code_is_only_a_suggestion()
+    {
+        var (a, b) = (P("Crumbs", 100), P("Oregano", 90));
+        a.Barcodes = ["36000291452"]; b.Barcodes = ["0289466102"]; // the old list lost a zero
+        _s.SaveProduct(a); _s.SaveProduct(b);
+        var all = _s.Products(true);
+        foreach (var (sent, id) in new[] { ("036000291452", a.Id), ("0036000291452", a.Id), ("289466102", b.Id) })
+        {
+            Assert.Equal(id, ScanCode.Find(all, sent)!.Value.Product.Id);
+            Assert.Equal(id, _s.ProductByBarcode(sent)!.Id);
+        }
+        Assert.Null(ScanCode.Find(all, "0000077")); // short numbers keep their zeros: 001 and 1 are two products
+        Assert.Null(ScanCode.Find(all, "00291452"));
+        Assert.Equal(a.Id, Assert.Single(ScanCode.Near(all, "291452")).Id); // the end of it
+        Assert.Equal(a.Id, Assert.Single(ScanCode.Near(all, "3600029")).Id); // the beginning
+        Assert.Equal(a.Id, Assert.Single(ScanCode.Near(all, "3600029145236000291452")).Id); // twice in one go
+        Assert.Empty(ScanCode.Near(all, "8964000123457"));
+        Assert.Empty(ScanCode.Near(all, "1452")); // too short to say anything
+    }
+
+    [Fact]
+    public void A_scanner_that_loses_the_first_digit_still_finds_the_product()
+    {
+        var talc = P("WILD FLOWER TALC 110G", 200);
+        talc.Barcodes = ["6009679063181"]; _s.SaveProduct(talc);
+        Assert.Equal(talc.Id, ScanCode.Find(_s.Products(true), "009679063181")!.Value.Product.Id);
+        Assert.Equal(talc.Id, _s.ProductByBarcode("009679063181")!.Id);
+        Assert.Equal("6009679063181", ScanCode.ToKeep("009679063181"));
+        Assert.Equal("036000291452", ScanCode.ToKeep("036000291452")); // a right American code misses nothing
+        // Every scan is one more of the same line.
+        var o = _s.NewOrder();
+        foreach (var sent in new[] { "6009679063181", "009679063181", "6009679063181" }) o.Add(ScanCode.Find(_s.Products(true), sent)!.Value.Product, Money.One, false, _now);
+        Assert.Equal(3 * Money.One, Assert.Single(o.Items).Qty);
+
+        var w = new ScanWatch();
+        var t = 1000;
+        void Type(string s, int gap, bool held = false) { foreach (var c in s) { t += gap; w.Key(t, held); w.Text(c.ToString()); } }
+        Type("6", 10); t += 80; Type("009679063181", 10); // it hesitates after the first digit
+        Assert.Equal("6009679063181", w.End(t + 10));
+        Assert.True(w.Joined);
+        Type("5", 10); t += 200; Type("6009679063181", 10); // somebody typed a 5, then scanned
+        Assert.Equal("6009679063181", w.End(t + 10));
+        Assert.False(w.Joined);
+        Type("60", 10); Type("0", 10, true); Type("9679063181", 10); // the second 0 looks like a key held down
+        Assert.Equal("6009679063181", w.End(t + 10));
+        Type("7", 10); Type("77777777", 33, true); // and this one is
+        Assert.Null(w.Silence());
+    }
+
+    [Fact]
+    public void Nearly_the_same_name_is_noticed_before_it_is_added_twice()
+    {
+        var talc = P("WILD FLOWER PERFUMED TALC 110G", 200);
+        P("DAWN RUSK 100G", 50); P("Tea", 10);
+        Assert.Equal(talc.Id, _s.SameName("Wil Flower Perfumed Talc 110G")!.Id);
+        Assert.Equal(talc.Id, _s.SameName("wild-flower perfumed talc 110 g")!.Id);
+        Assert.Null(_s.SameName("Wild Flower Perfumed Talc 210G")); // another size is another product
+        Assert.Null(_s.SameName("Dawn Rusk 200G"));
+        Assert.Null(_s.SameName("Tee"));
+        Assert.Null(_s.SameName(""));
+    }
+
+    [Fact]
     public void A_scanner_is_told_from_a_person_by_its_speed()
     {
         var w = new ScanWatch();
@@ -146,7 +225,7 @@ public partial class ShopTests
         _s.Layout = "visual";
         _s.SignIn(Cashier, "");
         Assert.Equal(["Chips"], Names());
-        Assert.Equal("easy", _s.Layout);
+        Assert.Equal("standard", _s.Layout); // everybody starts with the Classic screen
         _s.SetQuick([a.Id]);
         _s.SignIn(Owner, "");
         Assert.Equal(["Bread", "Cola"], Names());
@@ -154,8 +233,18 @@ public partial class ShopTests
         // One that is no longer sold leaves the buttons; none left = back to what sells most.
         _s.DeleteProduct(c);
         Assert.Equal(["Cola"], Names());
+        // All taken off = no buttons, also after the next sale and for as long as nobody changes it.
         _s.SetQuick([]);
+        Assert.Empty(Names());
+        Assert.True(_s.QuickProducts(_s.Products(true), 9).Chosen);
+        Pay(With((b, 1)), _cash);
+        Assert.Empty(Names());
+        _s.SetQuick(null); // "Show what sells most"
         Assert.Equal(["Chips"], Names());
+        _s.SetQuick([], true); // for every cashier
+        _s.SignIn(Cashier, "");
+        Assert.Empty(Names());
+        _s.SignIn(Owner, "");
         _s.SetForAll("quick.list", $"{b.Id},{a.Id}");
         _s.SignIn(Cashier, "");
         Assert.Equal(["Chips", "Cola"], Names());

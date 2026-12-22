@@ -20,7 +20,7 @@ Any USB scanner that works as a **keyboard** (the booklet says "USB keyboard", "
 | A label from a scale | The product with its weight (switch it on in Settings, Stock) |
 | A loyalty card | The customer is chosen |
 | A receipt of yours | The refund of that bill opens |
-| A code nobody knows | A manager can add the product at once |
+| A code nobody knows | The till asks **Which product is this?** Is it on your list already? Type a part of its name, choose it and press **This is it**: it goes on the sale and its barcode is remembered (a cashier needs a manager's PIN for that). Is it new? Press **New product**. |
 
 The codes EAN-13, EAN-8, UPC, Code 128, Code 39, QR and the GS1 codes with a date or weight all work, as far as your scanner reads them.
 
@@ -36,7 +36,7 @@ Open the product in Management, Products, and press **Generate barcode**. Then c
 | Nothing happens | Open Notepad and scan. Nothing there either: the cable, the plug or the scanner is the cause. Try another USB socket. |
 | It works in Notepad, not here | Click once on the till's window, then scan again. |
 | Wrong letters or signs | The scanner is set to another keyboard language. Scan "US keyboard" from its booklet. |
-| "Product not found", but you sell it | The product has no barcode, or another one. Open it in Management, Products, scan the code, and press **Save**. |
+| "Product not found", but you sell it | The product has no barcode, or another one. Choose it in **Which product is this?** once, and the till knows it from then on. |
 | It scans, but waits for Enter | Scan "Add Enter" (also called "CR suffix") from the booklet. Codes of 8 characters and more work without it. |
 | QR codes do nothing | It is a 1D scanner. QR codes need a 2D scanner. |
 | Half of the code arrives | Scan "Restore factory defaults", then "USB keyboard", from the booklet. |

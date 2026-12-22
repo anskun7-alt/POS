@@ -40,12 +40,14 @@ partial class SalePage : Page
     {
         Focusable = false;
         _items.Res(BackgroundProperty, "BgDark");
-        _items.SelectionChanged += (_, _) => RefreshButtons();
+        _items.SelectionChanged += (_, _) => { if (!_filling) RefreshButtons(); };
         _items.Focusable = false;
         _search.Tag = "Search products by name, code or barcode";
         if (_standard) BuildStandard(); else BuildVisual();
         Refresh();
         if (!_standard) Tiles();
+        _look.Tick += (_, _) => LookNow();
+        Unloaded += (_, _) => _look.Stop();
         Loaded += (_, _) => _search.Focus();
     }
 
@@ -56,7 +58,7 @@ partial class SalePage : Page
     {
         _search.Height = 46;
         _search.Res(BackgroundProperty, "Bg");
-        _search.TextChanged += (_, _) => Live();
+        _search.TextChanged += (_, _) => Typing();
         // The simple screen always looks in all fields, so it needs no choice of where to search.
         var top = Ui.Panel(Ui.Grid("", "auto,auto,auto,*,auto,auto,auto,auto", _easy ? new StackPanel() : Ui.Row(Kinds()), Split().At(0, 1), Ui.Icon(Glyph.Search, 16, "FgDim").Margin(14, 0, 4, 0).At(0, 2), _search.At(0, 3),
             Ui.B(Ui.Icon(Glyph.X, 14), () => { _search.Clear(); _search.Focus(); }, "Flat", "Clear").At(0, 4),
@@ -98,6 +100,28 @@ partial class SalePage : Page
             if (ItemsControl.ContainerFromElement(_live, (DependencyObject)e.OriginalSource) is ListBoxItem) Ui.Go(AddLive);
         };
         Content = Ui.Grid("auto,*", "", top.At(), work.Margin(5, 0, 5, 5).At(1), _live.At(1));
+    }
+
+    readonly System.Windows.Threading.DispatcherTimer _look = new() { Interval = TimeSpan.FromMilliseconds(130) };
+    string _looked = "";
+
+    /// <summary>
+    /// The list is looked up when the typing rests for a moment. A scanner never rests, so a scan does not search all products
+    /// thirteen times and nothing flickers; an emptied box closes the list at once.
+    /// </summary>
+    void Typing()
+    {
+        _look.Stop();
+        if (_search.Text.Trim() == "") LookNow(); else _look.Start();
+    }
+
+    void LookNow()
+    {
+        _look.Stop();
+        var q = _search.Text.Trim();
+        if (q == _looked) return;
+        _looked = q;
+        if (_standard) Live(); else { _page = 0; Tiles(); }
     }
 
     /// <summary>The drop-down of products that match what is typed.</summary>
@@ -263,7 +287,7 @@ partial class SalePage : Page
         left.BorderThickness = new(1);
 
         // ---- products, right
-        _search.TextChanged += (_, _) => { _page = 0; Tiles(); };
+        _search.TextChanged += (_, _) => Typing();
         var searchRow = Ui.Panel(Ui.Grid("", "auto,auto,*,auto,auto", Ui.Row(Kinds()), Split().At(0, 1), _search.At(0, 2),
             Ui.B(Ui.Icon(Glyph.X, 14), () => { _search.Clear(); _search.Focus(); }, "Flat", "Clear").At(0, 3),
             Bare(Glyph.Keyboard, "Keyboard", Ui.Main.ToggleKeyboard, "Letters on the screen, for a touch screen").At(0, 4)));
@@ -404,12 +428,11 @@ partial class SalePage : Page
         });
     }
 
-    /// <summary>Double-click on a name: a manager changes the product itself, and this sale follows.</summary>
+    /// <summary>Double-click on a name: the product itself is changed, and this sale follows. A cashier needs a manager for it.</summary>
     async Task EditProduct(OrderItem i)
     {
-        if (!S.CurrentUser.IsManager) throw new ShopException("Only a manager can change a product. Click the quantity or the price to change this sale.");
         var p = S.Products().FirstOrDefault(x => x.Id == i.ProductId) ?? throw new ShopException("This product is no longer for sale.");
-        if (!await Forms.Product(p)) return;
+        if (!await Counter.Allowed("product") || !await Forms.Product(p)) return;
         p = S.Products().First(x => x.Id == i.ProductId);
         O.Follow(p);
         Ui.Main.ToSale();
@@ -424,14 +447,8 @@ partial class SalePage : Page
         CustomerScreen.Show(O);
         InPlace.Open?.Close(false);
         Safeguard.Changed();
-        _items.Items.Clear();
-        _qtyCells.Clear(); _priceCells.Clear();
-        foreach (var i in O.Items)
-        {
-            var row = _standard ? WideLine(i) : Line(i);
-            _items.Items.Add(row);
-            if (i == select) { _items.SelectedItem = row; row.Loaded += (_, _) => row.BringIntoView(); }
-        }
+        _filling = true;
+        try { Fill(select); } finally { _filling = false; }
         if (_standard) Empty(O.Items.Count == 0);
         else if (O.Items.Count == 0)
         {
@@ -443,6 +460,34 @@ partial class SalePage : Page
         _totals.Content = Totals(O.Totals);
         if (!_standard) { Top(); Under(); }
         RefreshButtons();
+    }
+
+    bool _filling;
+    /// <summary>What each line on the screen shows. A line that would look the same stays as it is, so one more item costs one line and not all of them.</summary>
+    readonly List<(OrderItem Item, string Shows)> _lines = [];
+
+    void Fill(OrderItem? select)
+    {
+        if (_lines.Count != _items.Items.Count) { _items.Items.Clear(); _lines.Clear(); } // "No items" stood there
+        for (var n = _lines.Count - 1; n >= O.Items.Count; n--) { Forget(n); _items.Items.RemoveAt(n); _lines.RemoveAt(n); }
+        ListBoxItem? chosen = null;
+        for (var n = 0; n < O.Items.Count; n++)
+        {
+            var i = O.Items[n];
+            var shows = string.Join('|', i.State, i.NameAndPack, i.Unit, i.Code, i.Round, i.Time.Ticks, i.Qty, i.Price, i.Total, i.Discount, i.OfferOff, i.OfferName, i.Comment, i.VoidReason, O.Locked, Narrow, S.May("product"));
+            if (n >= _lines.Count || _lines[n].Item != i || _lines[n].Shows != shows)
+            {
+                if (n < _lines.Count) Forget(n);
+                _qtyCells.Remove(i); _priceCells.Remove(i);
+                var row = _standard ? WideLine(i) : Line(i);
+                if (n < _lines.Count) { _items.Items[n] = row; _lines[n] = (i, shows); } else { _items.Items.Add(row); _lines.Add((i, shows)); }
+            }
+            if (i == select) chosen = (ListBoxItem)_items.Items[n];
+        }
+        _items.SelectedItem = chosen;
+        if (chosen != null) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => chosen.BringIntoView());
+        // After a line was taken out of the middle, an item can have a new line already: only cells no line holds are dropped.
+        void Forget(int n) { var gone = _lines[n].Item; if (!O.Items.Contains(gone)) { _qtyCells.Remove(gone); _priceCells.Remove(gone); } }
     }
 
     void Empty(bool show)
@@ -488,7 +533,7 @@ partial class SalePage : Page
         price.HorizontalAlignment = HorizontalAlignment.Right;
         price.Margin = new(0, 0, 12, 0);
         var qty = Cell(dead ? "" : Ui.Q(i.Qty) + (i.AllowFraction ? " " + i.Unit : ""), 1, true);
-        text.ToolTip = S.CurrentUser.IsManager ? "Double-click to change the product" : null;
+        text.ToolTip = S.May("product") ? "Double-click to change the product" : "Double-click to change the product (a manager must allow it)";
         if (!dead) text.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2) { e.Handled = true; Ui.Go(() => EditProduct(i)); } };
         var steps = _easy && i.State == ItemState.New && !O.Locked;
         var g = Ui.Grid("", "32,*," + Cols, icon, text.At(0, 1), (steps ? Stepper(i) : Typed(qty, i, _qtyCells, () => TypeQty(i), "Click to type the quantity")).At(0, 2), Typed(price, i, _priceCells, () => TypePrice(i), "Click to type the price").At(0, 3), Cell(dead ? "" : Ui.M(i.Total), 4, true));
@@ -598,7 +643,7 @@ partial class SalePage : Page
         else
         {
             _quick ??= S.QuickProducts(_products, 30);
-            if (_group == null && _quick.Value.List.Count > 0) tiles.Add(() => Tile(Own));
+            if (_group == null && (_quick.Value.Chosen || _quick.Value.List.Count > 0)) tiles.Add(() => Tile(Own));
             if (_group == Own.Id)
             {
                 tiles.AddRange(_quick.Value.List.Select(p => (Func<UIElement>)(() => Tile(p))));
@@ -895,6 +940,7 @@ partial class SalePage : Page
             case Key.F12: Ui.Go(QuickPay); return true;
             case Key.Delete when _search.Text == "": Ui.Go(Delete); return true;
             case Key.Escape: if (_search.Text != "") _search.Clear(); else { _items.SelectedItem = null; _nextQty = 0; ShowNextQty(); } return true;
+            case Key.Up or Key.Down or Key.Enter when _look.IsEnabled: LookNow(); return OnKey(k); // a quick typist does not wait for the list
             case Key.Up or Key.Down when _live.IsVisible:
                 _live.SelectedIndex = Math.Clamp(_live.SelectedIndex + (k == Key.Up ? -1 : 1), 0, _live.Items.Count - 1);
                 return true;
@@ -925,7 +971,7 @@ partial class SalePage : Page
     {
         InPlace.Open?.Close(true);
         _search.Clear();
-        Ui.Go(async () => { if (!await Known(code)) await Unknown(code); });
+        Ui.Go(async () => { if (!await Known(code)) await Unknown(code, true); });
     }
 
     /// <summary>A product or its pack, a label from the scale, a loyalty card, or a receipt that comes back.</summary>
@@ -938,20 +984,22 @@ partial class SalePage : Page
         return false;
     }
 
-    async Task Unknown(string q)
+    /// <param name="scanned">It came from the scanner, so it is a barcode however short it is.</param>
+    async Task Unknown(string q, bool scanned = false)
     {
         if (S.Flag("sound")) System.Media.SystemSounds.Hand.Play();
         _search.Text = q;
         _search.SelectAll();
-        if (S.Products().Any(p => !p.Enabled && ScanCode.Find([p], q) != null)) throw new ShopException("This product is switched off. A manager can switch it on: Management, Products.");
-        // A new barcode: a manager can add the product on the spot.
-        if (S.CurrentUser.IsManager && q.Length >= 6 && q.Any(char.IsAsciiDigit)
-            && await Ui.Confirm("Barcode not found", $"No product has this code yet:\n{q}\n\nAdd a new product with it?", "New product"))
+        if (ScanCode.Find(S.Products().Where(p => !p.Enabled).ToList(), q) != null) throw new ShopException("This product is switched off. A manager can switch it on: Management, Products.");
+        // A barcode nobody knows: the product is on the list without it, or it is new. Both are settled on the spot.
+        if (scanned || (q.Length >= 6 && q.Any(char.IsAsciiDigit) && !q.Contains(' ')))
         {
-            var made = new Product { Code = S.NextProductCode(), Barcodes = [ScanCode.ToKeep(q)] };
-            if (!await Forms.Product(made)) return;
+            if (await UnknownBarcode.Ask(q) is not { } p) return;
+            _search.Clear();
+            var next = _nextQty;
             Ui.Main.ToSale();
-            await Ui.Main.Sale!.AddProduct(S.Products().First(x => x.Id == made.Id));
+            Ui.Main.Sale!._nextQty = next;
+            await Ui.Main.Sale.AddProduct(p);
             return;
         }
         throw new ShopException($"No product found for \"{q}\"");

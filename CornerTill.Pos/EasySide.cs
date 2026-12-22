@@ -64,7 +64,7 @@ partial class SalePage
             tiles.Children.Add(b);
         }
         FrameworkElement quick = list.Count > 0 ? new ScrollViewer { Content = tiles, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }
-            : Lists.Empty("Products you sell often get a button here by themselves. Press Change to choose your own.");
+            : Lists.Empty(chosen ? "No quick buttons. Press Change to add some." : "Products you sell often get a button here by themselves. Press Change to choose your own.");
         quick.Uid = "quick";
         var change = Ui.B(Ui.Label(Glyph.Edit, "Change", 13, 13), () => Ui.Go(ChooseQuick), "Flat", "Choose which products have a button here");
         (change.Focusable, change.Height, change.Padding) = (false, 30, new(8, 0, 8, 0));
@@ -86,12 +86,38 @@ partial class SalePage
         last.Children.Add(Wide(Glyph.More, "More", () => Ui.Go(More)));
 
         var bottom = Ui.Col();
+        if (Waiting(waiting) is { } held) bottom.Children.Add(held);
         if (Where() is { } where) bottom.Children.Add(where);
         bottom.Children.Add(Ui.T("Cash the customer gives", 13, false, "FgDim").Margin(2, 4, 0, 5));
         bottom.Children.Add(Counter.Notes(total, v => Ui.Go(() => Counter.Cash(v))));
         bottom.Children.Add(pay);
         bottom.Children.Add(last);
         _side.Content = Ui.Grid("auto,auto,auto,*,auto", "", first.At(), About(item, free).At(1), title.At(2), quick.At(3), bottom.At(4));
+    }
+
+    ((int Count, long Now) For, List<OpenOrderInfo> List)? _held;
+
+    /// <summary>The one or two sales that were put on hold last: one touch goes on with it. The others are behind On hold; nobody waiting = nothing here.</summary>
+    FrameworkElement? Waiting(int count)
+    {
+        // Read again only when it can have changed, not with every scan.
+        if (_held?.For != (count, O.Id)) _held = ((count, O.Id), count == 0 ? [] : S.LastHeld(Ui.Main.ActualHeight is > 0 and < 850 ? 1 : 2, O.Id));
+        var list = _held!.Value.List;
+        if (list.Count == 0) return null;
+        var col = Ui.Col(Ui.T("On hold", 13, false, "FgDim").Margin(2, 4, 0, 5));
+        foreach (var o in list)
+        {
+            var name = Ui.T(o.Title, 14, true);
+            name.TextTrimming = TextTrimming.CharacterEllipsis;
+            var b = Ui.B(Ui.Grid("", "auto,*,auto", Ui.Icon(o.Locked ? Glyph.Lock : Glyph.Person, 16, "FgDim").Margin(0, 0, 10, 0),
+                Ui.Col(name, Ui.T($"{o.Items} {(o.Items == 1 ? "item" : "items")}  ·  {OpenSalesPage.Ago(o.CreatedAt)}", 12, false, "FgDim")).At(0, 1), Ui.T(Ui.M(o.Total), 15, true).Margin(10, 0, 0, 0).At(0, 2)),
+                () => Ui.Go(async () => { if (await OpenSalesPage.Take(o.Id)) Ui.Main.ToSale(); }), null, "Go on with this sale");
+            b.Uid = "held";
+            b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            (b.Height, b.MinWidth, b.Padding, b.Margin, b.Focusable) = (48, 0, new(12, 0, 12, 0), new(0, 0, 0, 5), false);
+            col.Children.Add(b);
+        }
+        return col;
     }
 
     /// <summary>Takeaway or dine in when both are on, and the table.</summary>

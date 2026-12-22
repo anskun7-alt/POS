@@ -60,6 +60,7 @@ public sealed partial class Shop
             Sides(data);
             File.Move(fresh, data);
             var shop = new Shop(data, _clock);
+            shop.Note("Data", "A backup was brought back", $"{Path.GetFileName(backup)}, by {CurrentUser.Name}. What was here before is in {Path.GetFileName(saved)}");
             try { File.Delete(old); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
             return (shop, saved, null);
         }

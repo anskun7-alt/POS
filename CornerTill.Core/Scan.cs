@@ -34,6 +34,7 @@ public static partial class ScanCode
             if (n.Length == 12) Add("0" + n);
             if (n.Length == 14 && n[0] == '0') { Add(n[1..]); n = n[1..]; }
             if (n.Length == 13 && n[0] == '0') Add(n[1..]);
+            if (FirstLost(n) is { } all13) Add(all13);
         }
         if (code.All(char.IsAsciiDigit) && code.Length is 12 or 13 or 14) Number(code);
         else if (Link().Match(code) is { Success: true } link) Number(link.Groups[1].Value);
@@ -52,13 +53,39 @@ public static partial class ScanCode
             foreach (var p in products) if (p.Packs.FirstOrDefault(k => k.Barcode != "" && Same(k.Barcode, w)) is { } pack) return (p, pack);
             if (products.FirstOrDefault(p => p.Barcodes.Any(b => Same(b, w))) is { } one) return (one, null);
         }
-        return products.FirstOrDefault(p => Same(p.Code, ways[0])) is { } coded ? (coded, null) : null;
+        if (products.FirstOrDefault(p => Same(p.Code, ways[0])) is { } coded) return (coded, null);
+        // Last: Excel and some scanners drop the zeros in front of a long number.
+        if (Bare(ways[0]) is not { } bare) return null;
+        foreach (var p in products) if (p.Packs.FirstOrDefault(k => Bare(k.Barcode) == bare) is { } pack) return (p, pack);
+        return products.FirstOrDefault(p => p.Barcodes.Any(b => Bare(b) == bare)) is { } zeros ? (zeros, null) : null;
     }
+
+    /// <summary>A long number without the zeros in front; null for anything else.</summary>
+    internal static string? Bare(string code) => code.Length >= 8 && code.All(char.IsAsciiDigit) && code.TrimStart('0') is { Length: >= 8 } n ? n : null;
+
+    /// <summary>The products a badly read code may belong to: only its beginning or end arrived, or two scans ran together.</summary>
+    public static List<Product> Near(IEnumerable<Product> products, string raw)
+    {
+        var code = Clean(raw);
+        if (code.Length < 5 || !code.All(char.IsAsciiDigit)) return [];
+        return products.Where(p => p.AllBarcodes.Any(b => b.Length >= 8 && (b.StartsWith(code, StringComparison.Ordinal) || b.EndsWith(code, StringComparison.Ordinal) || code.StartsWith(b, StringComparison.Ordinal) || code.EndsWith(b, StringComparison.Ordinal)))).Take(12).ToList();
+    }
+
+    /// <summary>
+    /// 12 digits whose check digit is wrong: the first of 13 never arrived (some scanners send it too early or too late).
+    /// The check digit says which one it was; only one digit fits. Null when nothing is missing.
+    /// </summary>
+    public static string? FirstLost(string code) => code.Length != 12 || !code.All(char.IsAsciiDigit) || Ean13.IsValid("0" + code) ? null
+        : Enumerable.Range(1, 9).Select(d => d + code).First(Ean13.IsValid);
+
+    /// <summary>A number of 8, 12, 13 or 14 digits whose check digit is right.</summary>
+    public static bool IsWhole(string code) => code.Length is 8 or 12 or 13 or 14 && code.All(char.IsAsciiDigit) && code.Reverse().Select((c, i) => (c - '0') * (i % 2 == 0 ? 1 : 3)).Sum() % 10 == 0;
 
     /// <summary>What to keep as the barcode of a new product.</summary>
     public static string ToKeep(string raw)
     {
         var ways = Ways(raw);
+        if (FirstLost(ways[0]) is { } full) return full;
         return ways.Count > 1 && !ways[0].All(char.IsAsciiDigit) ? ways[1] : ways[0];
     }
 
@@ -80,15 +107,21 @@ public sealed class ScanWatch
     /// <summary>Thousandths of a second between two keys. People are slower, scanners faster.</summary>
     public const int Gap = 50;
     public const int Least = 5;
+    /// <summary>A scanner may hesitate this long once, most often after its first digit.</summary>
+    public const int Pause = 500;
     readonly StringBuilder _text = new();
-    int _last, _first;
+    string _earlier = "";
+    bool _held;
+    int _last, _first, _run;
 
     public int Took { get; private set; }
 
     public void Key(int at, bool held = false)
     {
-        Fresh = held || _text.Length == 0 || at - _last > Gap;
-        if (Fresh) { _text.Clear(); _first = at; }
+        Fresh = _text.Length == 0 || at - _last > Gap;
+        if (Fresh) { _earlier = _text.Length > 0 && at - _last <= Pause ? _text.ToString() : ""; _text.Clear(); _first = at; _held = false; _run = 0; }
+        _run = held ? _run + 1 : 0;
+        _held |= _run >= 5;
         _last = at;
     }
 
@@ -97,22 +130,35 @@ public sealed class ScanWatch
 
     public void Text(string s) => _text.Append(s);
 
+    /// <summary>The last code was put together from two parts, so it began one Fresh earlier.</summary>
+    public bool Joined { get; private set; }
+
+    /// <summary>The scanner paused in the middle: both parts are one barcode when only together they make a right one.</summary>
+    string Take()
+    {
+        var code = _text.ToString();
+        // A key held down repeats as fast as a scanner types. (A scanner's 00 may look held too, so not every held key is one.)
+        if (_held && !ScanCode.IsWhole(code.Trim())) code = "";
+        Joined = !ScanCode.IsWhole(code.Trim()) && ScanCode.IsWhole((_earlier + code).Trim());
+        if (Joined) code = _earlier + code;
+        _text.Clear();
+        _earlier = "";
+        return code;
+    }
+
     /// <summary>Nothing more came and there was no Enter: a scanner that is set to send none. Only long codes, so a fast typist is never mistaken for one.</summary>
     public string? Silence()
     {
-        var code = _text.ToString();
-        if (code.Trim().Length < 8) return null;
-        _text.Clear();
-        return code;
+        if (_text.ToString().Trim().Length < 8) return null;
+        return Take() is { Length: > 0 } code ? code : null;
     }
 
     /// <summary>Enter or Tab was pressed: the code when a scanner did it, null when it was a person.</summary>
     public string? End(int at)
     {
-        var code = _text.ToString();
-        var fast = at - _last <= Gap * 2;
-        _text.Clear();
+        var fast = at - _last <= Gap * 2 && _text.ToString().Trim().Length >= Least;
+        var code = Take();
         Took = at - _first;
-        return fast && code.Trim().Length >= Least ? code : null;
+        return fast && code != "" ? code : null;
     }
 }

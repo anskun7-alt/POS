@@ -26,8 +26,10 @@ Only a manager can change it later: Settings, **Receipt & printer**. Receipts th
 You can do it in three ways, and mix them:
 
 - **One by one:** Management, Products, **New product**. A name and a price are enough.
-- **While selling:** a manager scans a product that is not known yet. The till offers to add it, and then puts it on the sale.
-- **All at once from Excel:** Management, Products, **Import**. Press **Export** first to get a file in the right form.
+- **While selling:** scan a product that is not known yet. The window for a new product opens with the barcode already in it. Type the name and the price, press **Save**, and it is on the sale. A cashier may do this too.
+- **All at once from a file:** Management, Products, **Import**. Press **Export** first to get a file in the right form. The product list that Aronium exports is read as it is.
+
+The sample products are only there to try the till. The till offers to take them out when you import your own.
 
 ## Say what is on the shelf
 Type it as **opening stock** in the new product's Stock part, or later with Management, Documents, **Inventory count**: scan everything, type how many there are, save.
@@ -35,7 +37,7 @@ Type it as **opening stock** in the new product's Stock part, or later with Mana
 ![The three sale screens](../pictures/layout.png)
 
 ## Choose the screen you like
-Press **Layout** on the sale screen: **Simple** has few big buttons, **Classic** has all buttons at once, **Product tiles** is for a touch screen. **Light** or **Dark** is the button beside it. Each person has their own choice.
+The till starts with **Classic**, which has all buttons at once. Press **Layout** on the sale screen for another one: **Simple** has few big buttons, **Product tiles** is for a touch screen. The till then asks if you are sure you want to keep it, or go back to Classic. **Light** or **Dark** is the button beside it. Each person has their own choice.
 
 ## Keep your data safe
 The till saves a copy of everything each day by itself and keeps the newest 30. Open Settings, **Data & backup**, and choose a USB stick that stays in the computer, or a OneDrive folder.

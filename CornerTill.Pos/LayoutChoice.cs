@@ -35,7 +35,37 @@ static class LayoutChoice
         if (!await Ui.Main.Ask("Which sale screen do you like?", body, () => { }, "Keep it as it is", focus: first, cancelText: null) || picked == now) return;
         Ui.Shop.Layout = picked;
         Ui.Main.ToSale();
+        // The other screen is shown first, so the question is about something that can be seen.
+        if (picked != Classic && !await Sure(All.First(x => x.Key == picked).Name, "This is your screen now, with the sale as it was."))
+        {
+            Ui.Shop.Layout = Classic;
+            Ui.Main.ToSale();
+            Ui.Main.Toast("Back to the Classic screen.");
+            return;
+        }
         Ui.Main.Toast($"Layout: {All.First(x => x.Key == picked).Name}. Press Layout to change it again.");
+    }
+
+    /// <summary>The till starts with this one. Any other screen is somebody's own choice, and is asked about once it is chosen.</summary>
+    public const string Classic = "standard";
+
+    static Task<bool> Sure(string name, string what) => Ui.Main.Ask($"Keep the {name} screen?",
+        Ui.T($"{what}\n\nThe till normally uses the Classic screen. Are you sure you want to keep {name}?", 16, wrap: true), () => { }, $"Keep {name}", cancelText: "Back to Classic");
+
+    /// <summary>A manager chooses the screen every cashier starts with (Settings). Anything but Classic is asked about, and it is written down.</summary>
+    public static async Task ForAll(System.Windows.Controls.ComboBox box)
+    {
+        var s = Ui.Shop;
+        var (was, picked) = (s.Layout, All[box.SelectedIndex].Key);
+        if (picked == was) return;
+        if (picked != Classic && !await Sure(All[box.SelectedIndex].Name, "Every cashier will start with this screen, and each one's own choice is forgotten."))
+        {
+            box.SelectedIndex = Array.FindIndex(All, x => x.Key == was);
+            return;
+        }
+        s.SetForAll("layout", picked);
+        s.Note("Settings", "Sale screen for everybody", $"{All.First(x => x.Key == was).Name} → {All[box.SelectedIndex].Name}");
+        Ui.Main.Toast("Every cashier now starts with this screen");
     }
 
     /// <summary>A small drawing of the screen.</summary>

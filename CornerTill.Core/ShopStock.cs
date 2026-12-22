@@ -55,7 +55,9 @@ public sealed partial class Shop
             }
         }
         if (settle != null && kind is (StockKind.Purchase or StockKind.ReturnToSupplier)) SettleNew(id, kind, lines.Sum(l => l.Total), supplier, settle);
-        return StockDocument(id)!;
+        var saved = StockDocument(id)!;
+        NoteStock(saved, lines);
+        return saved;
     });
 
     long AddStockDoc(StockKind kind, long total, Customer? supplier, string reference, string note, string loss, long? refund)
